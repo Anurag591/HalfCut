@@ -26,6 +26,7 @@ class GameView(ctx: Context) : View(ctx) {
 
     // cut state
     private var poly = listOf<P>()
+    private var artCx = 0f; private var artCy = 0f; private var artSize = 1f
     private var actualGrams = 0f
     private var dragStart: P? = null
     private var dragNow: P? = null
@@ -150,6 +151,7 @@ class GameView(ctx: Context) : View(ctx) {
         val size = min(width * 0.74f, height * 0.42f)
         val cx = width / 2f; val cy = height * 0.48f
         poly = item.unit.map { P(cx + it.x * size, cy + it.y * size) }
+        artCx = cx; artCy = cy; artSize = size
         actualGrams = item.baseGrams * (0.9f + rnd.nextFloat() * 0.2f)
         dragStart = null; dragNow = null; msg = null
         state = S.CUT
@@ -288,6 +290,21 @@ class GameView(ctx: Context) : View(ctx) {
         labelFit(c, l2, r.centerX(), r.centerY() + dp(16f), r.width() - dp(12f), 12f, Color.argb(220, 255, 255, 255))
     }
 
+    private fun drawBoard(c: Canvas, r: RectF) {
+        fill.shader = LinearGradient(r.left, r.top, r.left, r.bottom, Color.rgb(218, 180, 136), Color.rgb(188, 148, 102), Shader.TileMode.CLAMP)
+        c.drawRoundRect(r, dp(20f), dp(20f), fill); fill.shader = null
+        val g = Random(7)
+        stroke.strokeWidth = dp(1.2f)
+        for (i in 0 until 26) {
+            stroke.color = Color.argb(30 + g.nextInt(30), 110, 70, 30)
+            val y = r.top + g.nextFloat() * r.height()
+            val x0 = r.left + g.nextFloat() * r.width() * 0.3f
+            c.drawLine(x0, y, x0 + r.width() * (0.4f + g.nextFloat() * 0.5f), y + dp(g.nextFloat() * 6 - 3), stroke)
+        }
+        stroke.color = Color.rgb(150, 110, 70); stroke.strokeWidth = dp(3f)
+        c.drawRoundRect(r, dp(20f), dp(20f), stroke)
+    }
+
     private fun drawSelect(c: Canvas, w: Float, h: Float) {
         label(c, "HALF CUT", w / 2, dp(52f), 32f, Color.WHITE)
         label(c, "Pick up to 6 items to slice in half  (${selected.size} chosen)", w / 2, dp(78f), 13f, Color.rgb(160, 180, 200))
@@ -331,7 +348,8 @@ class GameView(ctx: Context) : View(ctx) {
                     c.drawRoundRect(r, dp(12f), dp(12f), stroke)
                 }
                 val size = min(r.width() * 0.8f, r.height() * 0.5f)
-                drawShape(c, path(item.unit, r.centerX(), r.centerY() - dp(8f), size), item)
+                val pth = path(item.unit, r.centerX(), r.centerY() - dp(8f), size)
+                Art.draw(c, item, false, pth, pth, r.centerX(), r.centerY() - dp(8f), size, d, false)
                 labelFit(c, item.name, r.centerX(), r.bottom - dp(9f), r.width() - dp(6f), 11f, Color.WHITE)
                 if (locked) {
                     fill.color = Color.argb(170, 30, 42, 58); c.drawRoundRect(r, dp(12f), dp(12f), fill)
@@ -359,9 +377,9 @@ class GameView(ctx: Context) : View(ctx) {
         label(c, "Item ${current + 1} of ${queue.size}", w / 2, dp(50f), 16f, Color.rgb(160, 180, 200))
         label(c, item.name, w / 2, dp(86f), 30f, Color.WHITE)
         label(c, "Swipe a line across it to cut it in half", w / 2, dp(112f), 14f, Color.rgb(160, 180, 200))
-        fill.color = Color.rgb(200, 162, 122)
-        c.drawRoundRect(RectF(w * 0.04f, h * 0.2f, w * 0.96f, h * 0.76f), dp(20f), dp(20f), fill)
-        drawShape(c, path(poly), item)
+        drawBoard(c, RectF(w * 0.04f, h * 0.2f, w * 0.96f, h * 0.76f))
+        val whole = path(poly)
+        Art.draw(c, item, false, whole, whole, artCx, artCy, artSize, d, true)
 
         val a = dragStart; val b = dragNow
         if (a != null && b != null) {
@@ -394,7 +412,8 @@ class GameView(ctx: Context) : View(ctx) {
         for (k in 0..1) {
             // scale platform + display
             val pr = RectF(xs[k] - w * 0.21f, platY, xs[k] + w * 0.21f, platY + dp(14f))
-            fill.color = Color.rgb(120, 134, 150); c.drawRoundRect(pr, dp(7f), dp(7f), fill)
+            fill.shader = LinearGradient(0f, pr.top, 0f, pr.bottom, Color.rgb(205, 214, 224), Color.rgb(112, 125, 140), Shader.TileMode.CLAMP)
+            c.drawRoundRect(pr, dp(7f), dp(7f), fill); fill.shader = null
             val dr = RectF(xs[k] - w * 0.19f, platY + dp(22f), xs[k] + w * 0.19f, platY + dp(70f))
             fill.color = Color.rgb(15, 22, 30); c.drawRoundRect(dr, dp(8f), dp(8f), fill)
             label(c, fmt(ws[k] * count), dr.centerX(), dr.centerY() + dp(9f), 24f, Color.rgb(105, 240, 174))
@@ -410,7 +429,7 @@ class GameView(ctx: Context) : View(ctx) {
             val px = lerp(sx, tx, mv); val py = lerp(sy, ty, mv); val sc = lerp(1f, s, mv)
             c.save()
             c.translate(px, py); c.scale(sc, sc); c.translate(-bb.centerX(), -bb.centerY())
-            drawShape(c, path(pts), r.item)
+            Art.draw(c, r.item, true, path(pts), path(poly), artCx, artCy, artSize, d, true)
             c.restore()
         }
         if (!verdict) return
@@ -452,7 +471,8 @@ class GameView(ctx: Context) : View(ctx) {
         for (r in results) {
             val row = RectF(w * 0.06f, y - dp(26f), w * 0.94f, y + dp(30f))
             fill.color = Color.rgb(44, 60, 80); c.drawRoundRect(row, dp(12f), dp(12f), fill)
-            drawShape(c, path(r.item.unit, row.left + dp(36f), row.centerY(), dp(34f)), r.item)
+            val tp = path(r.item.unit, row.left + dp(36f), row.centerY(), dp(34f))
+            Art.draw(c, r.item, false, tp, tp, row.left + dp(36f), row.centerY(), dp(34f), d, false)
             text.textAlign = Paint.Align.LEFT
             label(c, r.item.name, row.left + dp(70f), row.centerY() - dp(2f), 16f, Color.WHITE)
             label(c, "%.0f%% / %.0f%%".format(r.wL / (r.wL + r.wR) * 100, r.wR / (r.wL + r.wR) * 100), row.left + dp(70f), row.centerY() + dp(18f), 12f, Color.rgb(160, 180, 200))
