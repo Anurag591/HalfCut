@@ -5,7 +5,9 @@ import kotlin.math.*
 data class P(val x: Float, val y: Float)
 
 /** A cuttable item. [unit] is a polygon centred on its bounding box, longest side = 1. */
-class Item(val name: String, val baseGrams: Float, val flesh: Int, val skin: Int, shape: List<P>) {
+enum class Difficulty { EASY, MEDIUM, HARD }
+
+class Item(val name: String, val difficulty: Difficulty, val baseGrams: Float, val flesh: Int, val skin: Int, shape: List<P>) {
     val unit: List<P> = normalize(shape)
 }
 
@@ -80,26 +82,26 @@ private fun c(v: Long) = v.toInt()
 
 val ITEMS: List<Item> by lazy {
     listOf(
-        Item("Apple", 182f, c(0xFFF6E7B0), c(0xFFD32F2F),
+        Item("Apple", Difficulty.EASY, 182f, c(0xFFF6E7B0), c(0xFFD32F2F),
             polar(sy = 0.93) { th ->
                 1 - 0.18 * exp(-angDiff(th, -PI / 2).pow(2) / 0.06) - 0.05 * exp(-angDiff(th, PI / 2).pow(2) / 0.1)
             }),
-        Item("Orange", 150f, c(0xFFFFB74D), c(0xFFEF6C00),
+        Item("Orange", Difficulty.EASY, 150f, c(0xFFFFB74D), c(0xFFEF6C00),
             polar { th -> 1 + 0.015 * cos(7 * th) }),
-        Item("Pear", 170f, c(0xFFF5F0B0), c(0xFF9CCC65),
+        Item("Pear", Difficulty.MEDIUM, 170f, c(0xFFF5F0B0), c(0xFF9CCC65),
             profile { v -> 0.5 * sqrt(sin(PI * v)) * (0.35 + 0.65 * v.pow(1.5)) }),
-        Item("Egg", 58f, c(0xFFFFF3C4), c(0xFFF5E6C8),
+        Item("Egg", Difficulty.EASY, 58f, c(0xFFFFF3C4), c(0xFFF5E6C8),
             profile { v -> 0.36 * sqrt(sin(PI * v)) * (0.8 + 0.4 * v) }),
-        Item("Banana", 118f, c(0xFFFFF59D), c(0xFFFBC02D), banana()),
-        Item("Carrot", 72f, c(0xFFFF9800), c(0xFFE65100),
+        Item("Banana", Difficulty.HARD, 118f, c(0xFFFFF59D), c(0xFFFBC02D), banana()),
+        Item("Carrot", Difficulty.HARD, 72f, c(0xFFFF9800), c(0xFFE65100),
             profile(horizontal = true) { v -> (0.1 * (1 - v).pow(0.8) + 0.004) * min(1.0, sqrt(v * 15)) }),
-        Item("Pizza slice", 105f, c(0xFFFFCA28), c(0xFFBF7B30), pizza()),
-        Item("Cheese wedge", 90f, c(0xFFFFD54F), c(0xFFF9A825), poly(-1f, 0.5f, 1f, 0.5f, 1f, -0.5f)),
-        Item("Chocolate bar", 100f, c(0xFF6D4C41), c(0xFF3E2723),
+        Item("Pizza slice", Difficulty.MEDIUM, 105f, c(0xFFFFCA28), c(0xFFBF7B30), pizza()),
+        Item("Cheese wedge", Difficulty.MEDIUM, 90f, c(0xFFFFD54F), c(0xFFF9A825), poly(-1f, 0.5f, 1f, 0.5f, 1f, -0.5f)),
+        Item("Chocolate bar", Difficulty.EASY, 100f, c(0xFF6D4C41), c(0xFF3E2723),
             poly(-0.4f, -0.75f, 0.35f, -0.75f, 0.45f, -0.65f, 0.45f, 0.75f, -0.45f, 0.75f, -0.45f, -0.7f)),
-        Item("Bread loaf", 450f, c(0xFFFFE0B2), c(0xFFA1662F), loaf()),
-        Item("Watermelon slice", 480f, c(0xFFEF5350), c(0xFF2E7D32), semicircle()),
-        Item("Sausage", 85f, c(0xFFE57373), c(0xFF8D3B2E),
+        Item("Bread loaf", Difficulty.HARD, 450f, c(0xFFFFE0B2), c(0xFFA1662F), loaf()),
+        Item("Watermelon slice", Difficulty.MEDIUM, 480f, c(0xFFEF5350), c(0xFF2E7D32), semicircle()),
+        Item("Sausage", Difficulty.HARD, 85f, c(0xFFE57373), c(0xFF8D3B2E),
             profile(horizontal = true) { v -> 0.13 * sqrt(1 - (2 * v - 1).pow(8)) }),
     )
 }

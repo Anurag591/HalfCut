@@ -41,8 +41,18 @@ class GameView(ctx: Context) : View(ctx) {
     private var res: Res? = null
 
     // hit rects
-    private var cells = listOf<RectF>()
+    private var cells = listOf<Pair<Int, RectF>>()
     private val btnRandom = RectF(); private val btnStart = RectF(); private val btnAgain = RectF()
+    private val btnAd = RectF(); private val btnBuy = RectF()
+
+    // monetisation (test stand-ins; replace with AdMob / Play Billing)
+    private val prefs = ctx.getSharedPreferences("halfcut", Context.MODE_PRIVATE)
+    private var premium = prefs.getBoolean("premium", false)
+    private var hardPass = prefs.getBoolean("hardPass", false)   // one-round unlock from a rewarded ad
+    private val ads: AdProvider = StubAds(ctx)
+    private val billing: BillingProvider = StubBilling(ctx)
+    private val hardOpen get() = premium || hardPass
+    private fun isLocked(i: Int) = ITEMS[i].difficulty == Difficulty.HARD && !hardOpen
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -184,15 +194,30 @@ class GameView(ctx: Context) : View(ctx) {
         val x = e.x; val y = e.y
         when (state) {
             S.SELECT -> if (e.action == MotionEvent.ACTION_UP) {
-                if (btnRandom.contains(x, y)) {
+                if (!hardOpen && btnAd.contains(x, y)) {
+                    ads.showRewarded {
+                        hardPass = true; prefs.edit().putBoolean("hardPass", true).apply(); invalidate()
+                    }
+                } else if (!hardOpen && btnBuy.contains(x, y)) {
+                    billing.buyPremium {
+                        premium = true; prefs.edit().putBoolean("premium", true).apply(); invalidate()
+                    }
+                } else if (btnRandom.contains(x, y)) {
                     selected.clear()
-                    ITEMS.indices.shuffled(rnd).take(3).forEach { selected.add(it) }
+                    ITEMS.indices.filter { !isLocked(it) }.shuffled(rnd).take(3).forEach { selected.add(it) }
                 } else if (btnStart.contains(x, y)) {
-                    if (selected.isEmpty()) toast("Pick at least one item") else startRound()
+                    if (selected.isEmpty()) toast("Pick at least one item") else {
+                        // an ad unlock is good for one round only
+                        if (!premium && selected.any { ITEMS[it].difficulty == Difficulty.HARD }) {
+                            hardPass = false; prefs.edit().putBoolean("hardPass", false).apply()
+                        }
+                        startRound()
+                    }
                 } else {
-                    cells.forEachIndexed { i, r ->
+                    cells.forEach { (i, r) ->
                         if (r.contains(x, y)) {
-                            if (!selected.remove(i)) {
+                            if (isLocked(i)) toast("Hard items are locked")
+                            else if (!selected.remove(i)) {
                                 if (selected.size >= 6) toast("Max 6 items") else selected.add(i)
                             }
                         }
@@ -223,7 +248,7 @@ class GameView(ctx: Context) : View(ctx) {
                 invalidate()
             }
             S.SUMMARY -> if (e.action == MotionEvent.ACTION_UP && btnAgain.contains(x, y)) {
-                state = S.SELECT; invalidate()
+                selected.removeAll { isLocked(it) }; state = S.SELECT; invalidate()
             }
         }
         return true
@@ -250,27 +275,77 @@ class GameView(ctx: Context) : View(ctx) {
         }
     }
 
+    private fun labelFit(c: Canvas, s: String, x: Float, y: Float, maxW: Float, sizeSp: Float, color: Int) {
+        text.color = color; text.textSize = dp(sizeSp)
+        val tw = text.measureText(s)
+        if (tw > maxW) text.textSize = dp(sizeSp) * maxW / tw
+        c.drawText(s, x, y, text)
+    }
+
+    private fun button2(c: Canvas, r: RectF, l1: String, l2: String, color: Int) {
+        fill.color = color; c.drawRoundRect(r, dp(12f), dp(12f), fill)
+        labelFit(c, l1, r.centerX(), r.centerY() - dp(2f), r.width() - dp(12f), 15f, Color.WHITE)
+        labelFit(c, l2, r.centerX(), r.centerY() + dp(16f), r.width() - dp(12f), 12f, Color.argb(220, 255, 255, 255))
+    }
+
     private fun drawSelect(c: Canvas, w: Float, h: Float) {
-        label(c, "HALF CUT", w / 2, dp(60f), 34f, Color.WHITE)
-        label(c, "Pick up to 6 items to slice in half  (${selected.size} chosen)", w / 2, dp(88f), 14f, Color.rgb(160, 180, 200))
-        val cols = 3; val rows = (ITEMS.size + cols - 1) / cols
-        val m = dp(14f); val top = dp(110f); val bottom = h - dp(100f)
-        val cw = (w - 2 * m) / cols; val ch = (bottom - top) / rows
-        val list = ArrayList<RectF>()
-        ITEMS.forEachIndexed { i, item ->
-            val col = i % cols; val row = i / cols
-            val r = RectF(m + col * cw + dp(4f), top + row * ch + dp(4f), m + (col + 1) * cw - dp(4f), top + (row + 1) * ch - dp(4f))
-            list.add(r)
-            val sel = i in selected
-            fill.color = if (sel) Color.rgb(38, 110, 120) else Color.rgb(44, 60, 80)
-            c.drawRoundRect(r, dp(14f), dp(14f), fill)
-            if (sel) {
-                stroke.color = Color.rgb(77, 208, 225); stroke.strokeWidth = dp(3f)
-                c.drawRoundRect(r, dp(14f), dp(14f), stroke)
+        label(c, "HALF CUT", w / 2, dp(52f), 32f, Color.WHITE)
+        label(c, "Pick up to 6 items to slice in half  (${selected.size} chosen)", w / 2, dp(78f), 13f, Color.rgb(160, 180, 200))
+        val cols = 4; val m = dp(12f); val top = dp(92f); val bottom = h - dp(100f)
+        val sections = listOf(Difficulty.EASY, Difficulty.MEDIUM, Difficulty.HARD)
+        val headerH = dp(30f)
+        val rowsPer = sections.map { sec -> (ITEMS.count { it.difficulty == sec } + cols - 1) / cols }
+        val rowH = min(dp(150f), (bottom - top - headerH * sections.size) / rowsPer.sum())
+        val cw = (w - 2 * m) / cols
+        val list = ArrayList<Pair<Int, RectF>>()
+        var y = top
+        sections.forEachIndexed { si, diff ->
+            val color = when (diff) {
+                Difficulty.EASY -> Color.rgb(102, 187, 106)
+                Difficulty.MEDIUM -> Color.rgb(255, 167, 38)
+                Difficulty.HARD -> Color.rgb(239, 83, 80)
             }
-            val size = min(r.width(), r.height()) * 0.55f
-            drawShape(c, path(item.unit, r.centerX(), r.centerY() - dp(8f), size), item)
-            label(c, item.name, r.centerX(), r.bottom - dp(10f), 12f, Color.WHITE)
+            val locked = diff == Difficulty.HARD && !hardOpen
+            val note = when {
+                diff != Difficulty.HARD -> ""
+                premium -> "  -  unlocked"
+                hardPass -> "  -  unlocked for 1 round"
+                else -> "  -  LOCKED"
+            }
+            text.textAlign = Paint.Align.LEFT
+            label(c, diff.name + note, m + dp(4f), y + dp(21f), 14f, color)
+            text.textAlign = Paint.Align.CENTER
+            y += headerH
+            val rowTop = y
+            val idx = ITEMS.indices.filter { ITEMS[it].difficulty == diff }
+            idx.forEachIndexed { k, i ->
+                val item = ITEMS[i]
+                val r = RectF(m + (k % cols) * cw + dp(3f), rowTop + (k / cols) * rowH + dp(3f),
+                    m + (k % cols + 1) * cw - dp(3f), rowTop + (k / cols + 1) * rowH - dp(3f))
+                list.add(i to r)
+                val sel = i in selected
+                fill.color = if (sel) Color.rgb(38, 110, 120) else Color.rgb(44, 60, 80)
+                c.drawRoundRect(r, dp(12f), dp(12f), fill)
+                if (sel) {
+                    stroke.color = Color.rgb(77, 208, 225); stroke.strokeWidth = dp(3f)
+                    c.drawRoundRect(r, dp(12f), dp(12f), stroke)
+                }
+                val size = min(r.width() * 0.8f, r.height() * 0.5f)
+                drawShape(c, path(item.unit, r.centerX(), r.centerY() - dp(8f), size), item)
+                labelFit(c, item.name, r.centerX(), r.bottom - dp(9f), r.width() - dp(6f), 11f, Color.WHITE)
+                if (locked) {
+                    fill.color = Color.argb(170, 30, 42, 58); c.drawRoundRect(r, dp(12f), dp(12f), fill)
+                }
+            }
+            if (locked) {
+                val cy = rowTop + rowsPer[si] * rowH / 2
+                val half = (w - 2 * m) / 2
+                btnAd.set(m + dp(4f), cy - dp(30f), m + half - dp(4f), cy + dp(30f))
+                btnBuy.set(m + half + dp(4f), cy - dp(30f), w - m - dp(4f), cy + dp(30f))
+                button2(c, btnAd, "Watch an ad", "unlock for 1 round", Color.rgb(94, 96, 206))
+                button2(c, btnBuy, "Unlock forever", billing.priceLabel, Color.rgb(230, 126, 34))
+            } else if (diff == Difficulty.HARD) { btnAd.setEmpty(); btnBuy.setEmpty() }
+            y += rowsPer[si] * rowH
         }
         cells = list
         btnRandom.set(m, h - dp(84f), w / 2 - m / 2, h - dp(28f))
