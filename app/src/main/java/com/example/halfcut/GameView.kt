@@ -291,6 +291,7 @@ class GameView(ctx: Context) : View(ctx) {
     }
 
     private fun drawBoard(c: Canvas, r: RectF) {
+        fill.color = Color.BLACK
         fill.shader = LinearGradient(r.left, r.top, r.left, r.bottom, Color.rgb(218, 180, 136), Color.rgb(188, 148, 102), Shader.TileMode.CLAMP)
         c.drawRoundRect(r, dp(20f), dp(20f), fill); fill.shader = null
         val g = Random(7)
@@ -349,7 +350,7 @@ class GameView(ctx: Context) : View(ctx) {
                 }
                 val size = min(r.width() * 0.8f, r.height() * 0.5f)
                 val pth = path(item.unit, r.centerX(), r.centerY() - dp(8f), size)
-                Art.draw(c, item, false, pth, pth, r.centerX(), r.centerY() - dp(8f), size, d, false)
+                Art.draw(c, item, false, pth, r.centerX(), r.centerY() - dp(8f), size, d, false)
                 labelFit(c, item.name, r.centerX(), r.bottom - dp(9f), r.width() - dp(6f), 11f, Color.WHITE)
                 if (locked) {
                     fill.color = Color.argb(170, 30, 42, 58); c.drawRoundRect(r, dp(12f), dp(12f), fill)
@@ -358,8 +359,9 @@ class GameView(ctx: Context) : View(ctx) {
             if (locked) {
                 val cy = rowTop + rowsPer[si] * rowH / 2
                 val half = (w - 2 * m) / 2
-                btnAd.set(m + dp(4f), cy - dp(30f), m + half - dp(4f), cy + dp(30f))
-                btnBuy.set(m + half + dp(4f), cy - dp(30f), w - m - dp(4f), cy + dp(30f))
+                val bh = min(dp(30f), rowH / 2 - dp(22f))      // leave the item names visible on short screens
+                btnAd.set(m + dp(4f), cy - bh, m + half - dp(4f), cy + bh)
+                btnBuy.set(m + half + dp(4f), cy - bh, w - m - dp(4f), cy + bh)
                 button2(c, btnAd, "Watch an ad", "unlock for 1 round", Color.rgb(94, 96, 206))
                 button2(c, btnBuy, "Unlock forever", billing.priceLabel, Color.rgb(230, 126, 34))
             } else if (diff == Difficulty.HARD) { btnAd.setEmpty(); btnBuy.setEmpty() }
@@ -377,9 +379,9 @@ class GameView(ctx: Context) : View(ctx) {
         label(c, "Item ${current + 1} of ${queue.size}", w / 2, dp(50f), 16f, Color.rgb(160, 180, 200))
         label(c, item.name, w / 2, dp(86f), 30f, Color.WHITE)
         label(c, "Swipe a line across it to cut it in half", w / 2, dp(112f), 14f, Color.rgb(160, 180, 200))
-        drawBoard(c, RectF(w * 0.04f, h * 0.2f, w * 0.96f, h * 0.76f))
+        drawBoard(c, RectF(w * 0.04f, max(h * 0.2f, dp(124f)), w * 0.96f, h * 0.76f))
         val whole = path(poly)
-        Art.draw(c, item, false, whole, whole, artCx, artCy, artSize, d, true)
+        Art.draw(c, item, false, whole, artCx, artCy, artSize, d, true)
 
         val a = dragStart; val b = dragNow
         if (a != null && b != null) {
@@ -403,15 +405,18 @@ class GameView(ctx: Context) : View(ctx) {
         val count = ((t - 1.2f) / 0.8f).coerceIn(0f, 1f)
         val verdict = t >= 2.0f
 
-        label(c, "${r.item.name} — whole weight ${fmt(r.total)}".let { if (verdict) it else r.item.name }, w / 2, dp(60f), 22f, Color.WHITE)
+        val heading = if (verdict) "${r.item.name} — whole weight ${fmt(r.total)}" else r.item.name
+        labelFit(c, heading, w / 2, dp(60f), w - dp(32f), 22f, Color.WHITE)
 
-        val platY = h * 0.58f
+        // the readout, bar, verdict and stars need about 300dp below the platform
+        val platY = min(h * 0.58f, h - dp(300f))
         val xs = floatArrayOf(w * 0.26f, w * 0.74f)
         val pieces = listOf(pieceL, pieceR)
         val ws = floatArrayOf(r.wL, r.wR)
         for (k in 0..1) {
             // scale platform + display
             val pr = RectF(xs[k] - w * 0.21f, platY, xs[k] + w * 0.21f, platY + dp(14f))
+            fill.color = Color.BLACK
             fill.shader = LinearGradient(0f, pr.top, 0f, pr.bottom, Color.rgb(205, 214, 224), Color.rgb(112, 125, 140), Shader.TileMode.CLAMP)
             c.drawRoundRect(pr, dp(7f), dp(7f), fill); fill.shader = null
             val dr = RectF(xs[k] - w * 0.19f, platY + dp(22f), xs[k] + w * 0.19f, platY + dp(70f))
@@ -421,15 +426,16 @@ class GameView(ctx: Context) : View(ctx) {
             // piece
             val pts = pieces[k]
             val bb = bbox(pts)
-            val s = min(1f, min(w * 0.36f / bb.width(), h * 0.26f / bb.height()))
+            val depth = Art.depth(r.item, true) * artSize
+            val s = min(1f, min(w * 0.36f / bb.width(), min(h * 0.26f, platY - dp(90f)) / (bb.height() + depth)))
             val isA = (k == 0) == leftIsA
             val off = dp(14f) * sep * (if (isA) 1f else -1f)
             val sx = bb.centerX() + nrm.x * off; val sy = bb.centerY() + nrm.y * off
-            val tx = xs[k]; val ty = platY - bb.height() * s / 2 - dp(2f)
+            val tx = xs[k]; val ty = platY - (bb.height() / 2 + depth) * s - dp(2f)
             val px = lerp(sx, tx, mv); val py = lerp(sy, ty, mv); val sc = lerp(1f, s, mv)
             c.save()
             c.translate(px, py); c.scale(sc, sc); c.translate(-bb.centerX(), -bb.centerY())
-            Art.draw(c, r.item, true, path(pts), path(poly), artCx, artCy, artSize, d, true)
+            Art.draw(c, r.item, true, path(pts), artCx, artCy, artSize, d, true)
             c.restore()
         }
         if (!verdict) return
@@ -468,17 +474,18 @@ class GameView(ctx: Context) : View(ctx) {
         }
         label(c, verdict, w / 2, dp(132f), 15f, Color.rgb(160, 180, 200))
         var y = dp(176f)
+        val step = min(dp(68f), (h - dp(96f) - dp(8f) - dp(150f)) / results.size)
         for (r in results) {
-            val row = RectF(w * 0.06f, y - dp(26f), w * 0.94f, y + dp(30f))
+            val row = RectF(w * 0.06f, y - dp(26f), w * 0.94f, y - dp(38f) + step)
             fill.color = Color.rgb(44, 60, 80); c.drawRoundRect(row, dp(12f), dp(12f), fill)
             val tp = path(r.item.unit, row.left + dp(36f), row.centerY(), dp(34f))
-            Art.draw(c, r.item, false, tp, tp, row.left + dp(36f), row.centerY(), dp(34f), d, false)
+            Art.draw(c, r.item, false, tp, row.left + dp(36f), row.centerY(), dp(34f), d, false)
             text.textAlign = Paint.Align.LEFT
             label(c, r.item.name, row.left + dp(70f), row.centerY() - dp(2f), 16f, Color.WHITE)
             label(c, "%.0f%% / %.0f%%".format(r.wL / (r.wL + r.wR) * 100, r.wR / (r.wL + r.wR) * 100), row.left + dp(70f), row.centerY() + dp(18f), 12f, Color.rgb(160, 180, 200))
             text.textAlign = Paint.Align.CENTER
             for (i in 0 until 3) drawStar(c, row.right - dp(78f) + i * dp(30f), row.centerY(), dp(11f), i < r.stars)
-            y += dp(68f)
+            y += step
         }
         btnAgain.set(w * 0.2f, h - dp(96f), w * 0.8f, h - dp(36f))
         button(c, btnAgain, "Play again", Color.rgb(46, 160, 90))

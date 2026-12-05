@@ -87,7 +87,7 @@ val ITEMS: List<Item> by lazy {
                 1 - 0.18 * exp(-angDiff(th, -PI / 2).pow(2) / 0.06) - 0.05 * exp(-angDiff(th, PI / 2).pow(2) / 0.1)
             }),
         Item("Orange", Difficulty.EASY, 150f, c(0xFFFFB74D), c(0xFFEF6C00),
-            polar { th -> 1 + 0.015 * cos(7 * th) }),
+            polar { th -> 1 + 0.004 * cos(7 * th) }),
         Item("Pear", Difficulty.MEDIUM, 170f, c(0xFFF5F0B0), c(0xFF9CCC65),
             profile { v -> 0.5 * sqrt(sin(PI * v)) * (0.35 + 0.65 * v.pow(1.5)) }),
         Item("Egg", Difficulty.EASY, 58f, c(0xFFFFF3C4), c(0xFFF5E6C8),

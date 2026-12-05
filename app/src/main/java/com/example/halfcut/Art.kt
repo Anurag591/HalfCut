@@ -1,413 +1,928 @@
 package com.example.halfcut
 
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import java.util.Random
+import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
- * Procedural, resolution-independent artwork for every item.
+ * Procedural 3D-looking artwork for every item (code only, no image assets).
  *
- * Everything is drawn in the item's unit coordinates (centre 0,0, longest side 1) mapped to pixels by
- * (cx, cy, size). Because the art is anchored to the whole item, a cut piece shows exactly the part of
- * the picture that lies inside it, so the cross-section lines up with where the cut was made.
+ * Each item has two textures, outside and cut face, rendered once into a bitmap and cached:
+ * the colours are painted in item unit coordinates, then lit from the top-left using a height map
+ * derived from the outline. Because the texture is anchored to the whole item, a cut piece shows
+ * exactly the part of the picture that lies inside it.
  */
 object Art {
-    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val rf = RectF()
+    private const val RES = 600          // texture pixels per item unit (longest side)
+    private const val PAD = 6
+    private const val FINE = 1000f
 
-    private class F(
-        val c: Canvas, val cx: Float, val cy: Float, val s: Float, val dp: Float,
-        val whole: Path, val item: Item,
-    ) {
-        fun x(u: Float) = cx + u * s
-        fun y(v: Float) = cy + v * s
+    /**
+     * @param round  true = domed body (fruit, sausage); false = flat top with a bevelled edge
+     * @param relief how tall the dome or bevel is, relative to its radius
+     * @param bevel  edge radius in item units for flat items
+     * @param gloss  strength of the specular highlight
+     * @param shine  tightness of the specular highlight
+     * @param thick  visible side thickness of the whole item, in item units
+     * @param cut    visible side thickness behind a cut face, in item units
+     * @param side   colour of that side edge
+     */
+    private class Look(
+        val round: Boolean, val relief: Float, val bevel: Float, val gloss: Float, val shine: Float,
+        val thick: Float, val cut: Float, val side: Int,
+    )
+
+    private fun look(item: Item): Look = when (item.name) {
+        "Apple" -> Look(true, 0.9f, 0f, 0.55f, 38f, 0f, 0.05f, k(0xFF9E1B20))
+        "Orange" -> Look(true, 0.9f, 0f, 0.30f, 20f, 0f, 0.05f, k(0xFFD46A08))
+        "Egg" -> Look(true, 0.9f, 0f, 0.28f, 24f, 0f, 0.05f, k(0xFFB98557))
+        "Chocolate bar" -> Look(false, 1.0f, 0.022f, 0.30f, 18f, 0.045f, 0.05f, k(0xFF3B2013))
+        "Pear" -> Look(true, 0.9f, 0f, 0.28f, 22f, 0f, 0.05f, k(0xFF8F9A25))
+        "Pizza slice" -> Look(false, 0.8f, 0.02f, 0.16f, 14f, 0.03f, 0.03f, k(0xFFB4742E))
+        "Cheese wedge" -> Look(false, 0.8f, 0.018f, 0.20f, 16f, 0.075f, 0.075f, k(0xFFD2931B))
+        "Watermelon slice" -> Look(false, 0.8f, 0.016f, 0.22f, 26f, 0.065f, 0.065f, k(0xFF1F5A2A))
+        "Bread loaf" -> Look(true, 0.65f, 0f, 0.14f, 12f, 0f, 0.05f, k(0xFF8A4B18))
+        "Banana" -> Look(true, 0.95f, 0f, 0.22f, 20f, 0f, 0.032f, k(0xFFC99A12))
+        "Carrot" -> Look(true, 0.95f, 0f, 0.22f, 20f, 0f, 0.025f, k(0xFFB9520C))
+        else -> Look(true, 0.95f, 0f, 0.60f, 30f, 0f, 0.032f, k(0xFF6E2A17))   // sausage
     }
 
     private fun k(v: Long): Int = v.toInt()
     private fun al(alpha: Int, color: Int): Int = (alpha shl 24) or (color and 0xFFFFFF)
 
-    // ---------- drawing helpers (all draw inside the current clip) ----------
-
-    private fun F.fillRadial(u: Float, v: Float, r: Float, vararg cols: Int) {
-        p.style = Paint.Style.FILL
-        p.shader = RadialGradient(x(u), y(v), max(1f, r * s), cols, null, Shader.TileMode.CLAMP)
-        c.drawPaint(p); p.shader = null
-    }
-
-    private fun F.fillLinear(u0: Float, v0: Float, u1: Float, v1: Float, vararg cols: Int) {
-        p.style = Paint.Style.FILL
-        p.shader = LinearGradient(x(u0), y(v0), x(u1), y(v1), cols, null, Shader.TileMode.CLAMP)
-        c.drawPaint(p); p.shader = null
-    }
-
-    private fun F.ell(u: Float, v: Float, rw: Float, rh: Float, color: Int, deg: Float = 0f) {
-        p.style = Paint.Style.FILL; p.color = color
-        c.save(); c.rotate(deg, x(u), y(v))
-        rf.set(x(u) - rw * s, y(v) - rh * s, x(u) + rw * s, y(v) + rh * s)
-        c.drawOval(rf, p); c.restore()
-    }
-
-    private fun F.line(u0: Float, v0: Float, u1: Float, v1: Float, w: Float, color: Int) {
-        p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND
-        p.strokeWidth = max(0.8f, w * s); p.color = color
-        c.drawLine(x(u0), y(v0), x(u1), y(v1), p)
-    }
-
-    private fun F.ring(u: Float, v: Float, r: Float, w: Float, color: Int) {
-        p.style = Paint.Style.STROKE; p.strokeWidth = max(0.8f, w * s); p.color = color
-        c.drawCircle(x(u), y(v), r * s, p)
-    }
-
-    /** Stroke the whole item's outline; only the inner half shows inside the clip. */
-    private fun F.rim(widthU: Float, color: Int) {
-        p.style = Paint.Style.STROKE; p.strokeJoin = Paint.Join.ROUND
-        p.strokeWidth = widthU * s * 2; p.color = color
-        c.drawPath(whole, p)
-    }
-
-    private fun F.vignette(color: Int, widthU: Float, alpha: Int = 40) {
-        for (i in 0 until 5) rim(widthU * (1 - i / 5f), al(alpha, color))
-    }
-
-    private fun F.scatter(
-        seed: Long, n: Int, u0: Float, v0: Float, u1: Float, v1: Float,
-        sz: Float, color: Int, stretch: Float = 1f,
-    ) {
-        val r = Random(seed)
-        for (i in 0 until n) {
-            val u = u0 + r.nextFloat() * (u1 - u0)
-            val v = v0 + r.nextFloat() * (v1 - v0)
-            val z = sz * (0.6f + r.nextFloat() * 0.8f)
-            ell(u, v, z * stretch, z, color, r.nextFloat() * 180f)
-        }
-    }
-
-    private fun F.specular(u: Float, v: Float, w: Float, h: Float, deg: Float, alpha: Int = 110) {
-        ell(u, v, w, h, Color.argb(alpha, 255, 255, 255), deg)
-    }
-
-    /** Line across the banana at [frac] between its outer and inner edge. */
-    private fun F.ridge(frac: Float, w: Float, color: Int) {
-        val u = item.unit
-        val path = Path()
-        for (i in 0 until 41) {
-            val o = u[i]; val inn = u[81 - i]
-            val px = x(o.x + (inn.x - o.x) * frac); val py = y(o.y + (inn.y - o.y) * frac)
-            if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
-        }
-        p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND
-        p.strokeWidth = max(0.8f, w * s); p.color = color
-        c.drawPath(path, p)
-    }
-
     // ---------- public entry ----------
+
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val matrix = Matrix()
+
+    private class Tex(val shader: BitmapShader, val minX: Float, val minY: Float)
+
+    private val cache = HashMap<String, Tex>()
+
+    /** How far (in item units) the side edge hangs below the drawn outline. */
+    fun depth(item: Item, interior: Boolean): Float = look(item).let { if (interior) it.cut else it.thick }
 
     /**
      * @param interior false = outside of the whole item, true = cut face of a piece
      * @param piece    outline of what to paint (the whole item or one half), in pixels
-     * @param whole    outline of the uncut item, in pixels (used for the skin/rind edges)
+     * @param cx       pixel position of the uncut item's centre
+     * @param size     pixel length of the uncut item's longest side
+     * @param shadow   whether to cast a soft shadow onto the surface below
      */
     fun draw(
-        c: Canvas, item: Item, interior: Boolean, piece: Path, whole: Path,
+        c: Canvas, item: Item, interior: Boolean, piece: Path,
         cx: Float, cy: Float, size: Float, dp: Float, shadow: Boolean,
     ) {
-        val f = F(c, cx, cy, size, dp, whole, item)
+        val look = look(item)
+        val depth = depth(item, interior) * size
+        paint.shader = null
+        paint.style = Paint.Style.FILL
+
         if (shadow) {
-            p.style = Paint.Style.FILL; p.color = Color.argb(26, 0, 0, 0)
-            for (i in 3 downTo 1) {
-                c.save(); c.translate(dp * 1.5f * i, dp * 2.5f * i); c.drawPath(piece, p); c.restore()
+            paint.color = Color.argb(17, 40, 20, 0)
+            for (i in 6 downTo 1) {
+                c.save(); c.translate(size * 0.006f * i, depth + size * 0.009f * i)
+                c.drawPath(piece, paint); c.restore()
             }
         }
-        c.save()
-        c.clipPath(piece)
-        when (item.name) {
-            "Apple" -> if (interior) f.appleIn() else f.appleOut()
-            "Orange" -> if (interior) f.orangeIn() else f.orangeOut()
-            "Egg" -> if (interior) f.eggIn() else f.eggOut()
-            "Chocolate bar" -> if (interior) f.chocIn() else f.chocOut()
-            "Pear" -> if (interior) f.pearIn() else f.pearOut()
-            "Pizza slice" -> f.pizza()
-            "Cheese wedge" -> f.cheese()
-            "Watermelon slice" -> f.melon()
-            "Bread loaf" -> if (interior) f.breadIn() else f.breadOut()
-            "Banana" -> if (interior) f.bananaIn() else f.bananaOut()
-            "Carrot" -> if (interior) f.carrotIn() else f.carrotOut()
-            "Sausage" -> if (interior) f.sausageIn() else f.sausageOut()
-            else -> f.fillLinear(0f, -0.5f, 0f, 0.5f, item.flesh, item.skin)
+
+        // side edge: stacked copies of the outline, darkest at the bottom
+        if (depth > 0f) {
+            val steps = max(2, min(48, ceil(depth / 1.5f).toInt()))
+            for (i in steps downTo 1) {
+                val t = i.toFloat() / steps
+                paint.color = shade(look.side, 1.05f - 0.45f * t)
+                c.save(); c.translate(0f, depth * t); c.drawPath(piece, paint); c.restore()
+            }
         }
-        c.restore()
-        p.style = Paint.Style.STROKE; p.strokeJoin = Paint.Join.ROUND
-        p.strokeWidth = max(1f, dp * 1.1f); p.color = Color.argb(110, 0, 0, 0)
-        c.drawPath(piece, p)
-        if (!interior) f.extras()
+
+        val tex = texture(item, interior)
+        val scale = size / RES
+        matrix.setScale(scale, scale)
+        matrix.postTranslate(cx + tex.minX * size - PAD * scale, cy + tex.minY * size - PAD * scale)
+        tex.shader.setLocalMatrix(matrix)
+        paint.color = Color.BLACK        // a shader is modulated by the paint's alpha, so keep it opaque
+        paint.shader = tex.shader
+        c.drawPath(piece, paint)
+        paint.shader = null
+
+        paint.style = Paint.Style.STROKE
+        paint.strokeJoin = Paint.Join.ROUND
+        paint.strokeWidth = max(1f, dp * 0.7f)
+        paint.color = al(90, shade(look.side, 0.45f))
+        c.drawPath(piece, paint)
+
+        if (!interior) extras(c, item, cx, cy, size)
     }
+
+    private fun shade(color: Int, f: Float): Int = Color.rgb(
+        min(255, (Color.red(color) * f).toInt()),
+        min(255, (Color.green(color) * f).toInt()),
+        min(255, (Color.blue(color) * f).toInt()),
+    )
 
     // ---------- parts that stick out of the outline (stems, leaves) ----------
 
-    private fun F.extras() {
+    private fun extras(c: Canvas, item: Item, cx: Float, cy: Float, size: Float) {
+        c.save()
+        c.translate(cx, cy); c.scale(size, size)
+        val p = Pen(c, item)
         when (item.name) {
             "Apple" -> {
-                line(0f, -0.34f, 0.02f, -0.53f, 0.03f, k(0xFF5D4037))
-                ell(0.10f, -0.50f, 0.08f, 0.035f, k(0xFF43A047), -25f)
+                p.stem(0f, -0.35f, -0.005f, -0.47f, 0.035f, -0.54f, 0.032f)
+                p.leaf(0.018f, -0.47f, 0.19f, -0.52f, 0.06f)
             }
-            "Pear" -> line(0f, -0.46f, 0.045f, -0.59f, 0.026f, k(0xFF5D4037))
-            "Orange" -> ell(0.05f, -0.50f, 0.07f, 0.03f, k(0xFF388E3C), -20f)
+            "Pear" -> p.stem(0f, -0.47f, 0.0f, -0.55f, 0.055f, -0.60f, 0.028f)
+            "Orange" -> {
+                p.leaf(0.01f, -0.47f, 0.15f, -0.53f, 0.045f)
+                p.oval(0f, -0.472f, 0.028f, 0.016f, k(0xFF5C7A22))
+            }
             "Carrot" -> {
-                line(-0.5f, 0f, -0.63f, -0.08f, 0.022f, k(0xFF43A047))
-                line(-0.5f, 0f, -0.65f, 0.005f, 0.022f, k(0xFF2E7D32))
-                line(-0.5f, 0f, -0.62f, 0.08f, 0.022f, k(0xFF66BB6A))
+                p.leaf(-0.49f, -0.01f, -0.59f, -0.08f, 0.024f)
+                p.leaf(-0.49f, 0.01f, -0.585f, 0.075f, 0.024f)
+                p.leaf(-0.49f, 0f, -0.615f, -0.004f, 0.027f)
             }
-            else -> {}
+            "Banana" -> {
+                val u = item.unit
+                val ax = (u[0].x + u[81].x) / 2; val ay = (u[0].y + u[81].y) / 2
+                val bx = (u[1].x + u[80].x) / 2; val by = (u[1].y + u[80].y) / 2
+                val dx = ax - bx; val dy = ay - by
+                val len = max(0.0001f, sqrt(dx * dx + dy * dy))
+                p.stem(ax, ay, ax + dx / len * 0.025f, ay + dy / len * 0.025f,
+                    ax + dx / len * 0.05f, ay + dy / len * 0.05f, 0.034f)
+            }
         }
+        c.restore()
+    }
+
+    // ---------- painting helpers (item unit coordinates) ----------
+
+    private class Pen(val c: Canvas, val item: Item) {
+        private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val rf = RectF()
+
+        val outline: Path by lazy {
+            Path().apply {
+                item.unit.forEachIndexed { i, q -> if (i == 0) moveTo(q.x, q.y) else lineTo(q.x, q.y) }
+                close()
+            }
+        }
+
+        private val fine = Matrix().apply { setScale(FINE, FINE) }
+        private val scaled = Path()
+
+        private fun reset(color: Int, blur: Float): Paint {
+            p.reset(); p.isAntiAlias = true; p.color = color
+            if (blur > 0f) p.maskFilter = BlurMaskFilter(blur * FINE, BlurMaskFilter.Blur.NORMAL)
+            return p
+        }
+
+        /**
+         * Runs [block] on a canvas where one item unit is [FINE] drawing units. BlurMaskFilter adds a
+         * fixed 0.5 drawing units to its blur, which at item scale would smear shapes away entirely.
+         */
+        private inline fun fine(block: () -> Unit) {
+            c.save(); c.scale(1 / FINE, 1 / FINE); block(); c.restore()
+        }
+
+        fun base(color: Int) = c.drawColor(color)
+
+        fun radial(u: Float, v: Float, r: Float, vararg cols: Int) {
+            reset(Color.BLACK, 0f).shader = RadialGradient(u, v, r, cols, null, Shader.TileMode.CLAMP)
+            c.drawPaint(p)
+        }
+
+        fun linear(u0: Float, v0: Float, u1: Float, v1: Float, vararg cols: Int) {
+            reset(Color.BLACK, 0f).shader = LinearGradient(u0, v0, u1, v1, cols, null, Shader.TileMode.CLAMP)
+            c.drawPaint(p)
+        }
+
+        fun oval(u: Float, v: Float, rw: Float, rh: Float, color: Int, deg: Float = 0f, blur: Float = 0f) = fine {
+            reset(color, blur)
+            c.rotate(deg, u * FINE, v * FINE)
+            rf.set((u - rw) * FINE, (v - rh) * FINE, (u + rw) * FINE, (v + rh) * FINE)
+            c.drawOval(rf, p)
+        }
+
+        fun path(path: Path, color: Int, blur: Float = 0f) = fine {
+            reset(color, blur)
+            path.transform(fine, scaled)
+            c.drawPath(scaled, p)
+        }
+
+        fun stroke(path: Path, w: Float, color: Int, blur: Float = 0f) = fine {
+            reset(color, blur)
+            p.style = Paint.Style.STROKE; p.strokeWidth = w * FINE
+            p.strokeCap = Paint.Cap.ROUND; p.strokeJoin = Paint.Join.ROUND
+            path.transform(fine, scaled)
+            c.drawPath(scaled, p)
+        }
+
+        fun line(u0: Float, v0: Float, u1: Float, v1: Float, w: Float, color: Int, blur: Float = 0f) =
+            stroke(Path().apply { moveTo(u0, v0); lineTo(u1, v1) }, w, color, blur)
+
+        /** A band of the given width running just inside the outline (skin, peel, crust). */
+        fun rim(w: Float, color: Int, blur: Float = 0f) = stroke(outline, w * 2, color, blur)
+
+        fun ring(u: Float, v: Float, r: Float, w: Float, color: Int, blur: Float = 0f) = fine {
+            reset(color, blur)
+            p.style = Paint.Style.STROKE; p.strokeWidth = w * FINE
+            c.drawCircle(u * FINE, v * FINE, r * FINE, p)
+        }
+
+        /** An almond-shaped seed, shaded, pointing along [deg] (0 = vertical). */
+        fun seed(u: Float, v: Float, rw: Float, rh: Float, deg: Float, color: Int, shine: Int) {
+            c.save(); c.rotate(deg, u, v)
+            val path = Path().apply {
+                moveTo(u, v - rh)
+                cubicTo(u + rw * 1.3f, v - rh * 0.2f, u + rw, v + rh, u, v + rh)
+                cubicTo(u - rw, v + rh, u - rw * 1.3f, v - rh * 0.2f, u, v - rh)
+                close()
+            }
+            path(path, color)
+            oval(u - rw * 0.3f, v + rh * 0.15f, rw * 0.25f, rh * 0.4f, shine)
+            c.restore()
+        }
+
+        fun stem(u0: Float, v0: Float, mu: Float, mv: Float, u1: Float, v1: Float, w: Float) {
+            val path = Path().apply { moveTo(u0, v0); quadTo(mu, mv, u1, v1) }
+            stroke(path, w, k(0xFF4A3018))
+            c.save(); c.translate(-w * 0.18f, 0f); stroke(path, w * 0.35f, k(0xFF8D6A3E)); c.restore()
+        }
+
+        fun leaf(u0: Float, v0: Float, u1: Float, v1: Float, w: Float) {
+            val dx = u1 - u0; val dy = v1 - v0
+            val len = max(0.0001f, sqrt(dx * dx + dy * dy))
+            val nx = -dy / len * w; val ny = dx / len * w
+            val mu = u0 + dx * 0.5f; val mv = v0 + dy * 0.5f
+            val path = Path().apply {
+                moveTo(u0, v0); quadTo(mu + nx, mv + ny, u1, v1); quadTo(mu - nx, mv - ny, u0, v0); close()
+            }
+            reset(Color.BLACK, 0f).shader =
+                LinearGradient(mu + nx, mv + ny, mu - nx, mv - ny, k(0xFF7CB342), k(0xFF2E6B1F), Shader.TileMode.CLAMP)
+            c.drawPath(path, p)
+            line(u0, v0, u0 + dx * 0.85f, v0 + dy * 0.85f, w * 0.1f, al(150, k(0xFFC5E1A5)))
+        }
+
+        /** Line along the banana at [frac] between its outer and inner edge. */
+        fun ridge(frac: Float): Path {
+            val u = item.unit
+            val path = Path()
+            for (i in 0 until 41) {
+                val o = u[i]; val inn = u[81 - i]
+                val px = o.x + (inn.x - o.x) * frac; val py = o.y + (inn.y - o.y) * frac
+                if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+            }
+            return path
+        }
+    }
+
+    // ---------- texture building ----------
+
+    private fun texture(item: Item, interior: Boolean): Tex = cache.getOrPut("${item.name}/$interior") {
+        val minX = item.unit.minOf { it.x }; val maxX = item.unit.maxOf { it.x }
+        val minY = item.unit.minOf { it.y }; val maxY = item.unit.maxOf { it.y }
+        val w = ceil((maxX - minX) * RES).toInt() + PAD * 2
+        val h = ceil((maxY - minY) * RES).toInt() + PAD * 2
+
+        fun canvasFor(b: Bitmap) = Canvas(b).apply {
+            translate(PAD.toFloat(), PAD.toFloat())
+            scale(RES.toFloat(), RES.toFloat())
+            translate(-minX, -minY)
+        }
+
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val pen = Pen(canvasFor(bmp), item)
+        if (interior) pen.paintInside() else pen.paintOutside()
+
+        val mask = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        Pen(canvasFor(mask), item).run { path(outline, Color.BLACK) }
+        val maskPx = IntArray(w * h)
+        mask.getPixels(maskPx, 0, w, 0, 0, w, h)
+        mask.recycle()
+        val inside = BooleanArray(w * h) { Color.alpha(maskPx[it]) > 127 }
+        val dist = distanceToEdge(inside, w, h)
+
+        val px = IntArray(w * h)
+        bmp.getPixels(px, 0, w, 0, 0, w, h)
+        if (interior) lightFace(px, dist, w, h, item)
+        else lightBody(px, dist, inside, w, h, item, look(item), minX, minY)
+        bmp.setPixels(px, 0, w, 0, 0, w, h)
+        bmp.setHasMipMap(true)           // keeps the small thumbnails smooth
+
+        Tex(BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP), minX, minY)
+    }
+
+    /** Euclidean distance in pixels from each inside pixel to the nearest outside one. */
+    private fun distanceToEdge(inside: BooleanArray, w: Int, h: Int): FloatArray {
+        val far = 1e9f
+        val g = FloatArray(w * h) { if (inside[it]) far else 0f }
+        val n = max(w, h)
+        val f = FloatArray(n); val out = FloatArray(n)
+        val v = IntArray(n); val z = FloatArray(n + 1)
+        fun pass(len: Int) {
+            var q = 0; v[0] = 0; z[0] = -far; z[1] = far
+            for (i in 1 until len) {
+                var s: Float
+                while (true) {
+                    val j = v[q]
+                    s = ((f[i] + i.toFloat() * i) - (f[j] + j.toFloat() * j)) / (2f * (i - j))
+                    if (s <= z[q] && q > 0) q-- else break
+                }
+                q++; v[q] = i; z[q] = s; z[q + 1] = far
+            }
+            q = 0
+            for (i in 0 until len) {
+                while (z[q + 1] < i) q++
+                val d = (i - v[q]).toFloat()
+                out[i] = d * d + f[v[q]]
+            }
+        }
+        for (x in 0 until w) {
+            for (y in 0 until h) f[y] = g[y * w + x]
+            pass(h)
+            for (y in 0 until h) g[y * w + x] = out[y]
+        }
+        for (y in 0 until h) {
+            for (x in 0 until w) f[x] = g[y * w + x]
+            pass(w)
+            for (x in 0 until w) g[y * w + x] = sqrt(out[x])
+        }
+        return g
+    }
+
+    /**
+     * Height of a smooth balloon blown up inside the outline: solve laplacian(u) = -4 with u = 0 on the
+     * edge and take sqrt(u). A circle gives an exact sphere, with no creases for any other shape.
+     */
+    private fun inflate(inside: BooleanArray, w: Int, h: Int): FloatArray {
+        val step = 3
+        val gw = w / step + 2; val gh = h / step + 2
+        val open = BooleanArray(gw * gh) {
+            val x = (it % gw) * step; val y = (it / gw) * step
+            x < w && y < h && inside[y * w + x]
+        }
+        val u = FloatArray(gw * gh)
+        val source = 4f * step * step
+        repeat(260) {
+            for (y in 1 until gh - 1) for (x in 1 until gw - 1) {
+                val i = y * gw + x
+                if (!open[i]) continue
+                val next = (u[i - 1] + u[i + 1] + u[i - gw] + u[i + gw] + source) / 4f
+                u[i] += 1.92f * (next - u[i])          // over-relaxation to converge quickly
+            }
+        }
+        return FloatArray(w * h) {
+            val fx = (it % w).toFloat() / step; val fy = (it / w).toFloat() / step
+            val x = fx.toInt(); val y = fy.toInt(); val tx = fx - x; val ty = fy - y
+            val i = y * gw + x
+            val top = u[i] + (u[i + 1] - u[i]) * tx
+            val low = u[i + gw] + (u[i + gw + 1] - u[i + gw]) * tx
+            sqrt(max(0f, top + (low - top) * ty))
+        }
+    }
+
+    private fun blur(a: FloatArray, w: Int, h: Int, r: Int) {
+        val line = FloatArray(max(w, h))
+        fun run(start: Int, step: Int, len: Int) {
+            for (i in 0 until len) line[i] = a[start + i * step]
+            var sum = 0f
+            for (i in -r..r) sum += line[i.coerceIn(0, len - 1)]
+            for (i in 0 until len) {
+                a[start + i * step] = sum / (2 * r + 1)
+                sum += line[min(len - 1, i + r + 1)] - line[max(0, i - r)]
+            }
+        }
+        repeat(2) {
+            for (y in 0 until h) run(y * w, 1, w)
+            for (x in 0 until w) run(x, w, h)
+        }
+    }
+
+    /** Extra surface relief on top of the basic shape, in item units. */
+    private fun bump(name: String, u: Float, v: Float): Float = when (name) {
+        // raised squares with grooves between them
+        "Chocolate bar" -> {
+            val fx = ((u + 0.3f) / 0.2f).let { it - kotlin.math.floor(it) }
+            val fy = ((v + 0.5f) / 0.2f).let { it - kotlin.math.floor(it) }
+            val edge = min(min(fx, 1 - fx), min(fy, 1 - fy)) * 0.2f
+            0.022f * ((edge - 0.006f) / 0.024f).coerceIn(0f, 1f)
+        }
+        // hollow where the stem sits
+        "Apple" -> -0.07f * kotlin.math.exp(-(u * u / 0.012f + (v + 0.36f) * (v + 0.36f) / 0.004f))
+        // puffy crust
+        "Pizza slice" -> {
+            val t = ((u + 0.262f) / 0.524f).coerceIn(0f, 1f)
+            val d = abs(v - (-0.385f - 0.082f * sin(Math.PI * t).toFloat()))
+            if (d < 0.048f) 0.8f * sqrt(0.048f * 0.048f - d * d) else 0f
+        }
+        else -> 0f
+    }
+
+    /** Light the outside as a solid object: key light from the top-left plus a glossy highlight. */
+    private fun lightBody(
+        px: IntArray, dist: FloatArray, inside: BooleanArray, w: Int, h: Int,
+        item: Item, look: Look, minX: Float, minY: Float,
+    ) {
+        val radius = look.bevel * RES
+        val dome = if (look.round) inflate(inside, w, h) else null
+
+        val z = FloatArray(w * h)
+        for (y in 0 until h) for (x in 0 until w) {
+            val i = y * w + x
+            if (!inside[i]) continue
+            val d = min(dist[i], radius)
+            val base = dome?.get(i) ?: sqrt(max(0f, d * (2 * radius - d)))
+            val u = (x - PAD).toFloat() / RES + minX
+            val v = (y - PAD).toFloat() / RES + minY
+            z[i] = base * look.relief + bump(item.name, u, v) * RES
+        }
+        blur(z, w, h, if (look.round) 3 else 2)
+
+        var lx = -0.50f; var ly = -0.62f; var lz = 0.61f
+        val ll = sqrt(lx * lx + ly * ly + lz * lz); lx /= ll; ly /= ll; lz /= ll
+        // half-way vector between the light and the viewer
+        var hx = lx; var hy = ly; var hz = lz + 1f
+        val hl = sqrt(hx * hx + hy * hy + hz * hz); hx /= hl; hy /= hl; hz /= hl
+
+        for (y in 0 until h) for (x in 0 until w) {
+            val i = y * w + x
+            val gx = (z[y * w + min(w - 1, x + 1)] - z[y * w + max(0, x - 1)]) / 2f
+            val gy = (z[min(h - 1, y + 1) * w + x] - z[max(0, y - 1) * w + x]) / 2f
+            val len = sqrt(gx * gx + gy * gy + 1f)
+            val nx = -gx / len; val ny = -gy / len; val nz = 1f / len
+
+            // a flat surface facing the viewer keeps its painted colour (light = 1)
+            val diffuse = max(0f, nx * lx + ny * ly + nz * lz)
+            var light = 0.46f + 0.54f * diffuse / lz
+            // a little bounce light along the lower edge stops the shadow side going muddy
+            light += 0.12f * max(0f, ny) * (1f - nz)
+            if (!inside[i]) light = 0.6f          // avoids a bright fringe on the anti-aliased edge
+            val spec = if (inside[i]) look.gloss * max(0f, nx * hx + ny * hy + nz * hz).pow(look.shine) else 0f
+
+            px[i] = tone(px[i], light, spec)
+        }
+    }
+
+    /** Cut faces are flat: keep true colours, with a slight directional falloff and a moist sheen. */
+    private fun lightFace(px: IntArray, dist: FloatArray, w: Int, h: Int, item: Item) {
+        val sheen = when (item.name) {
+            "Apple", "Orange", "Pear", "Watermelon slice" -> 0.13f
+            "Egg", "Sausage", "Carrot", "Banana", "Cheese wedge", "Pizza slice" -> 0.07f
+            else -> 0.03f
+        }
+        for (y in 0 until h) for (x in 0 until w) {
+            val i = y * w + x
+            val tx = x.toFloat() / w; val ty = y.toFloat() / h
+            val edge = (dist[i] / (0.03f * RES)).coerceIn(0f, 1f)
+            val light = (1.07f - 0.13f * (tx + ty) / 2f) * (0.9f + 0.1f * edge)
+            val dx = tx - 0.3f; val dy = ty - 0.27f
+            val spec = sheen * max(0f, 1f - (dx * dx + dy * dy) / 0.07f)
+            px[i] = tone(px[i], light, spec)
+        }
+    }
+
+    private fun tone(color: Int, light: Float, spec: Float): Int {
+        fun ch(c: Int): Int {
+            var v = if (light <= 1f) c * light else c + (255 - c) * (light - 1f) * 0.35f
+            v += (255 - v) * spec
+            return v.toInt().coerceIn(0, 255)
+        }
+        return Color.rgb(ch((color shr 16) and 255), ch((color shr 8) and 255), ch(color and 255))
     }
 
     // ---------- items ----------
 
-    private fun F.appleOut() {
-        fillRadial(-0.12f, -0.14f, 0.7f, k(0xFFFF8A80), k(0xFFD32F2F), k(0xFF8E1B1B))
-        for (i in 0 until 8) {
-            val x0 = -0.32f + 0.09f * i
-            line(x0, -0.40f, x0 - 0.04f + 0.01f * i, 0.42f, 0.014f, Color.argb(34, 255, 225, 110))
+    private fun Pen.paintOutside() = when (item.name) {
+        "Apple" -> appleOut()
+        "Orange" -> orangeOut()
+        "Egg" -> eggOut()
+        "Chocolate bar" -> chocOut()
+        "Pear" -> pearOut()
+        "Pizza slice" -> pizza()
+        "Cheese wedge" -> cheese()
+        "Watermelon slice" -> melon()
+        "Bread loaf" -> breadOut()
+        "Banana" -> bananaOut()
+        "Carrot" -> carrotOut()
+        "Sausage" -> sausageOut()
+        else -> base(item.skin)
+    }
+
+    private fun Pen.paintInside() = when (item.name) {
+        "Apple" -> appleIn()
+        "Orange" -> orangeIn()
+        "Egg" -> eggIn()
+        "Chocolate bar" -> chocIn()
+        "Pear" -> pearIn()
+        "Pizza slice" -> pizza()          // flat foods show the same face before and after the cut
+        "Cheese wedge" -> cheese()
+        "Watermelon slice" -> melon()
+        "Bread loaf" -> breadIn()
+        "Banana" -> bananaIn()
+        "Carrot" -> carrotIn()
+        "Sausage" -> sausageIn()
+        else -> base(item.flesh)
+    }
+
+    private fun Pen.appleOut() {
+        base(k(0xFFC4151F))
+        oval(0.22f, 0.12f, 0.24f, 0.32f, al(200, k(0xFF8E0C1C)), 15f, 0.1f)
+        oval(-0.20f, 0.18f, 0.16f, 0.20f, al(150, k(0xFFE8542A)), -20f, 0.1f)
+        oval(0.02f, -0.34f, 0.26f, 0.10f, al(190, k(0xFFD9A62E)), 0f, 0.07f)
+        // faint streaks following the curve of the fruit
+        for (i in -3..3) {
+            val path = Path().apply {
+                moveTo(i * 0.025f, -0.38f); cubicTo(i * 0.17f, -0.25f, i * 0.17f, 0.25f, i * 0.03f, 0.44f)
+            }
+            stroke(path, 0.024f, al(22, k(0xFFFFB347)), 0.018f)
         }
-        specular(-0.14f, -0.20f, 0.09f, 0.05f, -35f)
-        vignette(k(0xFF3E0808), 0.08f, 36)
+        oval(0f, -0.36f, 0.09f, 0.04f, al(170, k(0xFF6E3A10)), 0f, 0.03f)
     }
 
-    private fun F.appleIn() {
-        fillRadial(0f, 0f, 0.55f, k(0xFFFFFDF2), k(0xFFFBF1CF), k(0xFFF0DFA6))
-        ell(0f, 0f, 0.12f, 0.17f, Color.argb(70, 200, 170, 90))
-        ell(0f, 0f, 0.085f, 0.13f, k(0xFFEBDDA8))
-        scatter(11, 40, -0.4f, -0.4f, 0.4f, 0.4f, 0.004f, Color.argb(40, 170, 140, 70))
-        ell(-0.035f, 0f, 0.018f, 0.036f, k(0xFF4E2A14), 15f)
-        ell(0.035f, 0f, 0.018f, 0.036f, k(0xFF4E2A14), -15f)
-        ell(0f, 0.07f, 0.016f, 0.032f, k(0xFF4E2A14))
-        rim(0.02f, k(0xFFD32F2F))
-        vignette(k(0xFF8A6A2A), 0.1f, 22)
-    }
-
-    private fun F.orangeOut() {
-        fillRadial(-0.12f, -0.14f, 0.75f, k(0xFFFFB74D), k(0xFFF57C00), k(0xFFC25200))
-        scatter(21, 170, -0.5f, -0.5f, 0.5f, 0.5f, 0.005f, Color.argb(70, 120, 50, 0))
-        specular(-0.15f, -0.2f, 0.1f, 0.055f, -35f)
-        vignette(k(0xFF6B2A00), 0.08f, 34)
-    }
-
-    private fun F.orangeIn() {
-        fillRadial(0f, 0f, 0.5f, k(0xFFFFCC80), k(0xFFFFA726), k(0xFFFB8C00))
-        scatter(22, 140, -0.5f, -0.5f, 0.5f, 0.5f, 0.007f, Color.argb(55, 255, 255, 255))
-        for (i in 0 until 10) {
-            val a = Math.toRadians(i * 36.0 + 8.0)
-            line(0f, 0f, (cos(a) * 0.47).toFloat(), (sin(a) * 0.47).toFloat(), 0.012f, Color.argb(235, 255, 243, 224))
+    private fun Pen.appleIn() {
+        radial(0f, 0f, 0.5f, k(0xFFFFF6D8), k(0xFFFBEFC4), k(0xFFF3E2A8))
+        // core: the two rounded lobes with a faint outline around the seed chambers
+        for (side in intArrayOf(-1, 1)) {
+            val core = Path().apply {
+                moveTo(0f, -0.19f)
+                cubicTo(side * 0.17f, -0.14f, side * 0.19f, 0.14f, 0f, 0.17f)
+            }
+            stroke(core, 0.014f, al(150, k(0xFFC8B261)), 0.004f)
+            oval(side * 0.05f, 0f, 0.04f, 0.085f, k(0xFFE6D189), side * -14f, 0.006f)
+            seed(side * 0.05f, 0.005f, 0.022f, 0.045f, side * -18f, k(0xFF4B220C), k(0xFF8A4A22))
         }
-        ell(0f, 0f, 0.03f, 0.03f, k(0xFFFFF3E0))
-        rim(0.07f, k(0xFFFFF3E0))   // pith
-        rim(0.035f, k(0xFFEF6C00))  // peel
+        line(0f, -0.38f, 0f, -0.19f, 0.012f, al(150, k(0xFF9C8238)), 0.004f)
+        line(0f, 0.17f, 0f, 0.38f, 0.01f, al(110, k(0xFF9C8238)), 0.004f)
+        oval(0f, 0.39f, 0.03f, 0.022f, al(180, k(0xFF7A5A25)), 0f, 0.008f)
+        rim(0.032f, al(120, k(0xFFE8C87A)), 0.012f)
+        rim(0.017f, k(0xFFB8141E))
     }
 
-    private fun F.eggOut() {
-        fillRadial(-0.1f, -0.15f, 0.8f, k(0xFFFFFFF5), k(0xFFF3E3C3), k(0xFFD9C29A))
-        scatter(31, 26, -0.35f, -0.5f, 0.35f, 0.5f, 0.005f, Color.argb(75, 140, 100, 60))
-        specular(-0.12f, -0.22f, 0.07f, 0.12f, 20f, 140)
-        vignette(k(0xFF6B5532), 0.07f, 30)
-    }
-
-    private fun F.eggIn() {
-        fillRadial(0f, 0f, 0.6f, k(0xFFFFFFFF), k(0xFFF7F7F0), k(0xFFE2E2D8))
-        ell(0f, 0.07f, 0.205f, 0.215f, k(0xFFFF8F00))
-        ell(-0.005f, 0.06f, 0.17f, 0.18f, k(0xFFFFB300))
-        ell(-0.03f, 0.03f, 0.09f, 0.09f, k(0xFFFFD54F))
-        rim(0.012f, k(0xFFEFE2C8))
-        vignette(k(0xFF8C8C80), 0.06f, 18)
-    }
-
-    private fun F.chocOut() {
-        fillLinear(-0.3f, -0.5f, 0.3f, 0.5f, k(0xFF7B5043), k(0xFF4E342E), k(0xFF3A2520))
-        for (i in 1..2) {
-            val x0 = -0.3f + 0.2f * i
-            line(x0, -0.55f, x0, 0.55f, 0.014f, Color.argb(160, 20, 10, 8))
-            line(x0 + 0.007f, -0.55f, x0 + 0.007f, 0.55f, 0.006f, Color.argb(70, 255, 220, 200))
+    private fun Pen.orangeOut() {
+        base(k(0xFFFA8A0A))
+        oval(0.2f, 0.18f, 0.3f, 0.3f, al(130, k(0xFFE56A00)), 0f, 0.12f)
+        oval(-0.15f, -0.15f, 0.22f, 0.2f, al(150, k(0xFFFFA726)), 0f, 0.12f)
+        // soft pores of the peel
+        val r = Random(21)
+        var gy = -0.5f
+        var row = 0
+        while (gy < 0.5f) {
+            var gx = -0.5f + (row % 2) * 0.019f
+            while (gx < 0.5f) {
+                val u = gx + (r.nextFloat() - 0.5f) * 0.018f
+                val v = gy + (r.nextFloat() - 0.5f) * 0.018f
+                oval(u, v, 0.0065f, 0.0065f, al(40, k(0xFFA84300)), 0f, 0.003f)
+                oval(u + 0.004f, v + 0.005f, 0.005f, 0.005f, al(38, k(0xFFFFD08A)), 0f, 0.003f)
+                gx += 0.038f
+            }
+            gy += 0.033f; row++
         }
-        for (j in 1..4) {
-            val y0 = -0.5f + 0.2f * j
-            line(-0.35f, y0, 0.35f, y0, 0.014f, Color.argb(160, 20, 10, 8))
-            line(-0.35f, y0 + 0.007f, 0.35f, y0 + 0.007f, 0.006f, Color.argb(70, 255, 220, 200))
+    }
+
+    private fun Pen.orangeIn() {
+        base(k(0xFFF57C00))
+        oval(0f, 0f, 0.462f, 0.462f, k(0xFFFFF1D6))            // white pith
+        val n = 10
+        val inner = 0.045f; val outer = 0.425f
+        for (i in 0 until n) {
+            val a0 = i * 360f / n + 3.2f
+            val a1 = (i + 1) * 360f / n - 3.2f
+            val mid = Math.toRadians((a0 + a1) / 2.0)
+            val seg = Path().apply {
+                val s0 = Math.toRadians(a0.toDouble()); val s1 = Math.toRadians(a1.toDouble())
+                moveTo((cos(mid) * inner).toFloat(), (sin(mid) * inner).toFloat())
+                lineTo((cos(s0) * (outer - 0.05f)).toFloat(), (sin(s0) * (outer - 0.05f)).toFloat())
+                val cr = outer + 0.035f
+                cubicTo(
+                    (cos(s0) * cr).toFloat(), (sin(s0) * cr).toFloat(),
+                    (cos(s1) * cr).toFloat(), (sin(s1) * cr).toFloat(),
+                    (cos(s1) * (outer - 0.05f)).toFloat(), (sin(s1) * (outer - 0.05f)).toFloat(),
+                )
+                close()
+            }
+            path(seg, k(0xFFFFA114))
+            c.save(); c.clipPath(seg)
+            oval((cos(mid) * 0.28f).toFloat(), (sin(mid) * 0.28f).toFloat(), 0.12f, 0.06f,
+                al(210, k(0xFFFFC043)), Math.toDegrees(mid).toFloat(), 0.035f)
+            // juice sacs fanning out from the centre
+            for (j in -2..2) {
+                val a = mid + j * 0.085
+                val r0 = 0.13f + abs(j) * 0.04f
+                line((cos(a) * r0).toFloat(), (sin(a) * r0).toFloat(),
+                    (cos(a) * 0.37f).toFloat(), (sin(a) * 0.37f).toFloat(), 0.013f, al(90, k(0xFFFFD978)), 0.004f)
+            }
+            c.restore()
+            stroke(seg, 0.007f, al(150, k(0xFFE87500)), 0.002f)
         }
-        fillLinear(-0.3f, -0.5f, 0.1f, 0f, Color.argb(55, 255, 255, 255), Color.argb(0, 255, 255, 255))
-        vignette(k(0xFF1A0E0A), 0.05f, 40)
+        oval(0f, 0f, 0.05f, 0.05f, k(0xFFFFF1D6), 0f, 0.008f)
     }
 
-    private fun F.chocIn() {
-        fillLinear(0f, -0.5f, 0f, 0.5f, k(0xFF5D4037), k(0xFF3E2723))
-        scatter(41, 26, -0.3f, -0.5f, 0.3f, 0.5f, 0.005f, Color.argb(70, 20, 10, 5))
-        scatter(42, 14, -0.3f, -0.5f, 0.3f, 0.5f, 0.012f, Color.argb(30, 255, 200, 160), 2.5f)
-        rim(0.012f, k(0xFF2E1A14))
+    private fun Pen.eggOut() {
+        base(k(0xFFDDA877))
+        oval(-0.08f, -0.14f, 0.2f, 0.26f, al(170, k(0xFFECC096)), 0f, 0.12f)
+        oval(0.12f, 0.24f, 0.24f, 0.2f, al(120, k(0xFFC58A5A)), 0f, 0.1f)
+        val r = Random(31)
+        for (i in 0 until 16) {
+            oval(r.nextFloat() * 0.6f - 0.3f, r.nextFloat() * 0.9f - 0.45f, 0.004f, 0.004f, al(80, k(0xFF8A5530)))
+        }
     }
 
-    private fun F.pearOut() {
-        fillRadial(-0.08f, 0.05f, 0.7f, k(0xFFE6EE9C), k(0xFF9CCC65), k(0xFF5E8A2A))
-        scatter(51, 90, -0.33f, -0.5f, 0.33f, 0.5f, 0.005f, Color.argb(110, 90, 60, 20))
-        ell(0.12f, 0.12f, 0.1f, 0.14f, Color.argb(40, 220, 120, 60), 15f)
-        specular(-0.12f, 0.02f, 0.05f, 0.14f, 12f)
-        vignette(k(0xFF2F4A10), 0.07f, 34)
+    private fun Pen.eggIn() {
+        // hard boiled: firm white around a golden yolk
+        radial(0f, 0.07f, 0.55f, k(0xFFF1F0E4), k(0xFFFFFFFA), k(0xFFF2F1E8))
+        oval(0f, 0.075f, 0.222f, 0.228f, al(120, k(0xFFB9B79A)), 0f, 0.012f)
+        oval(0f, 0.07f, 0.208f, 0.214f, k(0xFFF8B81C))
+        oval(0f, 0.07f, 0.165f, 0.17f, k(0xFFFFC72E), 0f, 0.025f)
+        oval(-0.02f, 0.055f, 0.08f, 0.082f, k(0xFFFFD75A), 0f, 0.04f)
+        rim(0.012f, k(0xFFC9915F))
     }
 
-    private fun F.pearIn() {
-        fillRadial(0f, 0.1f, 0.5f, k(0xFFFFFDE7), k(0xFFF5F0C0), k(0xFFE6DCA0))
-        scatter(52, 30, -0.1f, -0.05f, 0.1f, 0.25f, 0.006f, Color.argb(95, 170, 150, 90))
-        ell(0f, 0.08f, 0.07f, 0.16f, Color.argb(110, 210, 200, 150))
-        ell(-0.016f, 0.1f, 0.014f, 0.03f, k(0xFF3E2723), 10f)
-        ell(0.016f, 0.1f, 0.014f, 0.03f, k(0xFF3E2723), -10f)
-        rim(0.02f, k(0xFF8BC34A))
-        vignette(k(0xFF8A7A30), 0.08f, 20)
+    private fun Pen.chocOut() {
+        linear(-0.3f, -0.5f, 0.3f, 0.5f, k(0xFF7A4527), k(0xFF65381F), k(0xFF522C18))
     }
 
-    /** Pizza and cheese are drawn the same from outside and in. */
-    private fun F.pizza() {
-        fillLinear(0f, -0.5f, 0f, 0.5f, k(0xFFFFD54F), k(0xFFFFCA28), k(0xFFF9A825))
-        scatter(61, 16, -0.25f, -0.4f, 0.25f, 0.45f, 0.045f, Color.argb(120, 255, 245, 157), 1.3f)
-        scatter(62, 9, -0.2f, -0.4f, 0.2f, 0.4f, 0.025f, Color.argb(110, 211, 47, 47))
-        // crust
-        line(-0.32f, -0.455f, 0.32f, -0.455f, 0.1f, k(0xFFD2914B))
-        line(-0.32f, -0.48f, 0.32f, -0.48f, 0.035f, k(0xFFE8B570))
-        line(-0.32f, -0.408f, 0.32f, -0.408f, 0.012f, Color.argb(130, 120, 60, 10))
-        scatter(63, 30, -0.3f, -0.52f, 0.3f, -0.42f, 0.008f, Color.argb(90, 120, 60, 10))
+    private fun Pen.chocIn() {
+        // the same bar, broken: darker matte cocoa with a smooth shell
+        linear(0f, -0.5f, 0f, 0.5f, k(0xFF5A301B), k(0xFF47240F))
+        val r = Random(41)
+        for (i in 0 until 7) {
+            oval(r.nextFloat() * 0.5f - 0.25f, r.nextFloat() * 0.9f - 0.45f, 0.03f, 0.012f,
+                al(60, k(0xFFA06A45)), r.nextFloat() * 180f, 0.008f)
+        }
+        rim(0.03f, k(0xFF6E3D22))
+        rim(0.008f, k(0xFF8A5433))
+    }
+
+    private fun Pen.pearOut() {
+        base(k(0xFFBFC92E))
+        oval(0.17f, 0.14f, 0.17f, 0.24f, al(170, k(0xFFE08A1E)), 15f, 0.1f)
+        oval(-0.1f, 0.2f, 0.2f, 0.22f, al(150, k(0xFFE2DE4A)), 0f, 0.1f)
+        oval(0f, -0.4f, 0.12f, 0.1f, al(130, k(0xFF8E9A1E)), 0f, 0.06f)
+        val r = Random(51)
+        for (i in 0 until 60) {
+            oval(r.nextFloat() * 0.7f - 0.35f, r.nextFloat() - 0.5f, 0.0045f, 0.0045f, al(75, k(0xFF7A5A12)))
+        }
+        oval(0f, -0.47f, 0.05f, 0.035f, al(180, k(0xFF7A5418)), 0f, 0.02f)
+    }
+
+    private fun Pen.pearIn() {
+        radial(0f, 0.12f, 0.5f, k(0xFFFFFAE0), k(0xFFFBF3C6), k(0xFFEFE6A4))
+        line(0f, -0.46f, 0f, -0.06f, 0.012f, al(150, k(0xFFA99A45)), 0.004f)
+        val core = Path().apply {
+            moveTo(0f, -0.08f)
+            cubicTo(0.07f, 0f, 0.17f, 0.12f, 0.08f, 0.22f)
+            cubicTo(0.04f, 0.27f, -0.04f, 0.27f, -0.08f, 0.22f)
+            cubicTo(-0.17f, 0.12f, -0.07f, 0f, 0f, -0.08f)
+            close()
+        }
+        path(core, al(120, k(0xFFE3D684)), 0.012f)
+        stroke(core, 0.008f, al(110, k(0xFFBBA94E)), 0.004f)
+        for (side in intArrayOf(-1, 1)) {
+            oval(side * 0.04f, 0.13f, 0.03f, 0.065f, k(0xFFDDCB72), side * -16f, 0.005f)
+            seed(side * 0.04f, 0.135f, 0.018f, 0.038f, side * -20f, k(0xFF3F1F0C), k(0xFF86481F))
+        }
+        line(0f, 0.25f, 0f, 0.45f, 0.01f, al(100, k(0xFFA99A45)), 0.004f)
+        rim(0.03f, al(110, k(0xFFD8D96A)), 0.012f)
+        rim(0.015f, k(0xFFA3B120))
+    }
+
+    private fun Pen.pizza() {
+        base(k(0xFFC63A1E))                                    // tomato showing at the edge
+        // melted cheese
+        val cheese = Path().apply {
+            moveTo(-0.225f, -0.40f); lineTo(0.225f, -0.40f); lineTo(0.004f, 0.455f); lineTo(-0.004f, 0.455f); close()
+        }
+        path(cheese, k(0xFFFFC94A), 0.008f)
+        oval(-0.08f, -0.2f, 0.09f, 0.07f, al(190, k(0xFFFFE08A)), 20f, 0.03f)
+        oval(0.1f, -0.28f, 0.07f, 0.05f, al(170, k(0xFFE8962A)), -30f, 0.025f)
+        oval(-0.01f, 0.16f, 0.05f, 0.08f, al(190, k(0xFFFFE08A)), 10f, 0.025f)
+        oval(0.05f, 0.0f, 0.04f, 0.05f, al(150, k(0xFFE8962A)), 0f, 0.02f)
         // pepperoni
-        val pep = arrayOf(floatArrayOf(-0.07f, -0.25f, 0.06f), floatArrayOf(0.08f, -0.10f, 0.055f),
-            floatArrayOf(-0.02f, 0.05f, 0.05f), floatArrayOf(0f, 0.25f, 0.04f))
+        val pep = arrayOf(
+            floatArrayOf(-0.075f, -0.26f, 0.068f), floatArrayOf(0.085f, -0.13f, 0.062f),
+            floatArrayOf(-0.03f, 0.04f, 0.055f), floatArrayOf(0.005f, 0.23f, 0.04f),
+        )
         for (q in pep) {
-            ell(q[0], q[1], q[2], q[2], k(0xFF8E1313))
-            ell(q[0] - 0.004f, q[1] - 0.004f, q[2] * 0.88f, q[2] * 0.88f, k(0xFFC62828))
-            scatter((q[0] * 1000).toLong(), 4, q[0] - q[2] * 0.5f, q[1] - q[2] * 0.5f, q[0] + q[2] * 0.5f, q[1] + q[2] * 0.5f, 0.007f, Color.argb(130, 90, 10, 10))
+            val (u, v, r) = Triple(q[0], q[1], q[2])
+            oval(u + 0.006f, v + 0.01f, r, r, al(110, k(0xFF7A2A00)), 0f, 0.008f)
+            oval(u, v, r, r, k(0xFF8F1A12))
+            oval(u, v, r * 0.82f, r * 0.82f, k(0xFFC0331F), 0f, 0.006f)
+            oval(u - r * 0.3f, v - r * 0.35f, r * 0.3f, r * 0.2f, al(150, k(0xFFF07A52)), -35f, 0.008f)
+            oval(u + r * 0.3f, v + r * 0.2f, r * 0.14f, r * 0.14f, al(160, k(0xFF7A140C)), 0f, 0.003f)
         }
-        ell(0.11f, -0.31f, 0.04f, 0.02f, k(0xFF2E7D32), 40f)
-        ell(-0.12f, -0.12f, 0.04f, 0.02f, k(0xFF388E3C), -30f)
-        vignette(k(0xFF5A3200), 0.04f, 30)
+        // basil
+        leaf(0.06f, -0.34f, 0.15f, -0.30f, 0.045f)
+        leaf(-0.13f, -0.13f, -0.05f, -0.08f, 0.04f)
+        // crust
+        val crust = Path().apply {
+            for (i in 0..24) {
+                val t = i / 24f
+                val u = -0.30f + 0.60f * t
+                val tt = ((u + 0.262f) / 0.524f).coerceIn(0f, 1f)
+                val v = -0.395f - 0.082f * sin(Math.PI * tt).toFloat()
+                if (i == 0) moveTo(u, v) else lineTo(u, v)
+            }
+        }
+        stroke(crust, 0.095f, k(0xFFD58F3C))
+        c.save(); c.translate(0f, -0.012f)
+        stroke(crust, 0.045f, k(0xFFE9AE57), 0.012f)
+        c.restore()
+        oval(-0.1f, -0.462f, 0.05f, 0.022f, al(150, k(0xFF9A521A)), -10f, 0.012f)
+        oval(0.11f, -0.455f, 0.04f, 0.02f, al(130, k(0xFF9A521A)), 12f, 0.012f)
     }
 
-    private fun F.cheese() {
-        fillLinear(-0.5f, -0.25f, 0.5f, 0.25f, k(0xFFFFE082), k(0xFFFFCA28), k(0xFFF9A825))
-        val holes = arrayOf(floatArrayOf(0.32f, -0.02f, 0.07f), floatArrayOf(0.12f, 0.1f, 0.05f),
-            floatArrayOf(-0.1f, 0.15f, 0.045f), floatArrayOf(0.42f, 0.17f, 0.04f),
-            floatArrayOf(-0.28f, 0.2f, 0.03f), floatArrayOf(0.22f, -0.12f, 0.03f))
+    private fun Pen.cheese() {
+        linear(-0.5f, 0.25f, 0.5f, -0.25f, k(0xFFFFD968), k(0xFFFFC93C), k(0xFFF9B824))
+        val holes = arrayOf(
+            floatArrayOf(0.34f, -0.03f, 0.062f), floatArrayOf(0.12f, 0.12f, 0.048f),
+            floatArrayOf(-0.1f, 0.17f, 0.036f), floatArrayOf(0.40f, 0.15f, 0.042f),
+            floatArrayOf(-0.27f, 0.205f, 0.022f), floatArrayOf(0.24f, 0.07f, 0.022f),
+        )
         for (q in holes) {
-            ell(q[0], q[1], q[2], q[2] * 0.9f, k(0xFFD99100))
-            ell(q[0] + q[2] * 0.12f, q[1] + q[2] * 0.15f, q[2] * 0.8f, q[2] * 0.7f, k(0xFFF0AE1C))
+            val (u, v, r) = Triple(q[0], q[1], q[2])
+            oval(u, v, r, r * 0.88f, k(0xFFE39A0E))
+            c.save()
+            val clip = Path().apply { addOval(RectF(u - r, v - r * 0.88f, u + r, v + r * 0.88f), Path.Direction.CW) }
+            c.clipPath(clip)
+            // shaded upper wall, lit lower wall: reads as a hollow
+            oval(u - r * 0.2f, v - r * 0.5f, r, r * 0.65f, al(220, k(0xFFB06F00)), 0f, r * 0.3f)
+            oval(u + r * 0.2f, v + r * 0.55f, r * 0.9f, r * 0.5f, al(220, k(0xFFFFD04A)), 0f, r * 0.25f)
+            c.restore()
+            ring(u + 0.002f, v + 0.003f, r * 0.94f, 0.005f, al(80, k(0xFFFFF0B8)), 0.002f)
         }
-        scatter(71, 40, -0.5f, -0.25f, 0.5f, 0.25f, 0.004f, Color.argb(50, 160, 100, 0))
-        line(-0.55f, 0.23f, 0.55f, 0.23f, 0.035f, k(0xFFD9901A))
-        vignette(k(0xFF8A5A00), 0.03f, 28)
+        // rind along the base and back
+        line(-0.6f, 0.25f, 0.5f, 0.25f, 0.04f, k(0xFFE59A12))
+        line(0.5f, -0.3f, 0.5f, 0.25f, 0.032f, k(0xFFE59A12))
     }
 
-    private fun F.melon() {
-        fillRadial(0f, -0.25f, 0.5f, k(0xFFFF6B6B), k(0xFFE53935), k(0xFFC62828))
-        scatter(81, 40, -0.5f, -0.25f, 0.5f, 0.25f, 0.006f, Color.argb(40, 255, 200, 200))
-        val seeds = arrayOf(floatArrayOf(0.20f, 55f), floatArrayOf(0.28f, 100f), floatArrayOf(0.34f, 135f),
-            floatArrayOf(0.30f, 35f), floatArrayOf(0.14f, 120f), floatArrayOf(0.36f, 75f),
-            floatArrayOf(0.22f, 85f), floatArrayOf(0.38f, 155f), floatArrayOf(0.12f, 70f))
+    private fun Pen.melon() {
+        val v = -0.25f
+        base(k(0xFF1E6B2C))
+        // dark stripes on the rind
+        var a = 8.0
+        while (a < 180) {
+            val t = Math.toRadians(a)
+            line((cos(t) * 0.455f).toFloat(), v + (sin(t) * 0.455f).toFloat(),
+                (cos(t) * 0.52f).toFloat(), v + (sin(t) * 0.52f).toFloat(), 0.028f, k(0xFF0F4519), 0.004f)
+            a += 18.0
+        }
+        oval(0f, v, 0.466f, 0.466f, k(0xFF9CCC65))
+        oval(0f, v, 0.447f, 0.447f, k(0xFFF1F6D8), 0f, 0.006f)
+        oval(0f, v, 0.412f, 0.412f, k(0xFFF58A8A), 0f, 0.012f)
+        radial(0f, v, 0.385f, k(0xFFE81F3C), k(0xFFEC2E44), k(0x00F04B58))
+        oval(-0.05f, v + 0.05f, 0.18f, 0.12f, al(120, k(0xFFFF5A68)), 0f, 0.06f)
+        // seeds in a loose arc, pointing at the centre
+        val seeds = arrayOf(
+            floatArrayOf(0.29f, 25f), floatArrayOf(0.24f, 50f), floatArrayOf(0.31f, 70f),
+            floatArrayOf(0.22f, 88f), floatArrayOf(0.31f, 108f), floatArrayOf(0.24f, 130f),
+            floatArrayOf(0.29f, 154f),
+        )
         for (q in seeds) {
-            val a = Math.toRadians(q[1].toDouble())
-            val u = (cos(a) * q[0]).toFloat(); val v = -0.25f + (sin(a) * q[0]).toFloat()
-            ell(u, v, 0.014f, 0.03f, k(0xFF1B1B1B), q[1] - 90f)
-            ell(u - 0.003f, v - 0.006f, 0.005f, 0.012f, Color.argb(120, 255, 255, 255), q[1] - 90f)
+            val t = Math.toRadians(q[1].toDouble())
+            val su = (cos(t) * q[0]).toFloat(); val sv = v + (sin(t) * q[0]).toFloat()
+            oval(su, sv, 0.024f, 0.036f, al(90, k(0xFF8E0A20)), q[1] - 90f, 0.006f)
+            seed(su, sv, 0.017f, 0.029f, q[1] - 90f, k(0xFF2A1208), k(0xFF8A5A40))
         }
-        ring(0f, -0.25f, 0.405f, 0.02f, k(0xFFF8BBD0))
-        ring(0f, -0.25f, 0.435f, 0.05f, k(0xFFE8F5E9))
-        ring(0f, -0.25f, 0.485f, 0.06f, k(0xFF2E7D32))
-        ring(0f, -0.25f, 0.5f, 0.02f, k(0xFF1B5E20))
-        line(-0.55f, -0.25f, 0.55f, -0.25f, 0.012f, Color.argb(90, 120, 0, 0))
     }
 
-    private fun F.breadOut() {
-        fillLinear(0f, -0.2f, 0f, 0.2f, k(0xFFE0A15A), k(0xFFC27A32), k(0xFF8E521A))
-        scatter(91, 90, -0.5f, -0.2f, 0.5f, 0.1f, 0.006f, Color.argb(75, 255, 248, 230))
+    private fun Pen.breadOut() {
+        linear(0f, -0.2f, 0f, 0.2f, k(0xFFD8903E), k(0xFFC4742A), k(0xFFA95F1E))
+        oval(0f, -0.12f, 0.4f, 0.09f, al(150, k(0xFFA9591A)), 0f, 0.04f)
+        // slashes that opened in the oven
         for (i in 0 until 3) {
-            val x0 = -0.28f + 0.2f * i
-            line(x0, -0.13f, x0 + 0.12f, -0.06f, 0.035f, Color.argb(170, 255, 222, 150))
-            line(x0 + 0.01f, -0.12f, x0 + 0.11f, -0.07f, 0.012f, Color.argb(110, 120, 60, 10))
+            val u = -0.22f + 0.2f * i
+            val cut = Path().apply { moveTo(u - 0.07f, -0.155f); quadTo(u + 0.01f, -0.135f, u + 0.065f, -0.045f) }
+            stroke(cut, 0.052f, al(210, k(0xFF8A4412)), 0.006f)
+            stroke(cut, 0.034f, k(0xFFF0C47A), 0.005f)
+            c.save(); c.translate(0.004f, 0.006f); stroke(cut, 0.012f, al(170, k(0xFFFFE0A8)), 0.003f); c.restore()
         }
-        specular(-0.15f, -0.15f, 0.22f, 0.03f, -8f, 70)
-        vignette(k(0xFF4A2508), 0.05f, 40)
+        line(-0.5f, 0.2f, 0.5f, 0.2f, 0.06f, al(170, k(0xFFE3B066)), 0.018f)
     }
 
-    private fun F.breadIn() {
-        fillRadial(0f, 0f, 0.6f, k(0xFFFFF3DC), k(0xFFF6DFB5), k(0xFFE9C98F))
-        scatter(92, 45, -0.45f, -0.15f, 0.45f, 0.17f, 0.014f, Color.argb(75, 170, 120, 60), 1.6f)
-        scatter(93, 80, -0.45f, -0.15f, 0.45f, 0.17f, 0.005f, Color.argb(60, 150, 100, 40))
-        rim(0.035f, k(0xFF8E521A))
-        vignette(k(0xFF7A4A18), 0.08f, 18)
+    private fun Pen.breadIn() {
+        radial(0f, 0.02f, 0.5f, k(0xFFFFF1D2), k(0xFFFAE6BC), k(0xFFF0D59E))
+        // a few air holes in the crumb
+        val r = Random(92)
+        for (i in 0 until 22) {
+            val u = r.nextFloat() * 0.84f - 0.42f
+            val v = r.nextFloat() * 0.27f - 0.12f
+            val s = 0.006f + r.nextFloat() * 0.009f
+            val deg = r.nextFloat() * 60f - 30f
+            oval(u, v, s * 1.5f, s, al(120, k(0xFFD2A862)), deg, 0.003f)
+            oval(u + 0.002f, v + s * 0.55f, s * 1.2f, s * 0.4f, al(170, k(0xFFFFF8E4)), deg, 0.002f)
+        }
+        rim(0.045f, al(190, k(0xFFE0AC60)), 0.012f)
+        rim(0.024f, k(0xFFA8601F))
     }
 
-    private fun F.bananaOut() {
-        fillLinear(0f, -0.2f, 0f, 0.3f, k(0xFFFFF176), k(0xFFFFD835), k(0xFFF9A825))
-        ridge(0.25f, 0.008f, Color.argb(80, 140, 100, 0))
-        ridge(0.5f, 0.01f, Color.argb(95, 140, 100, 0))
-        ridge(0.75f, 0.008f, Color.argb(80, 140, 100, 0))
-        ridge(0.12f, 0.02f, Color.argb(45, 255, 255, 255))
-        scatter(101, 40, -0.5f, -0.1f, 0.5f, 0.3f, 0.004f, Color.argb(80, 110, 70, 10))
+    private fun Pen.bananaOut() {
+        base(k(0xFFFFD21F))
+        stroke(ridge(0.12f), 0.05f, al(170, k(0xFFFFE45A)), 0.015f)
+        stroke(ridge(0.88f), 0.06f, al(150, k(0xFFE8A90E)), 0.02f)
+        stroke(ridge(0.34f), 0.008f, al(75, k(0xFFB98400)), 0.003f)
+        stroke(ridge(0.70f), 0.008f, al(75, k(0xFFB98400)), 0.003f)
         val u = item.unit
-        for (i in intArrayOf(0, 40)) {
-            val m = P((u[i].x + u[81 - i].x) / 2, (u[i].y + u[81 - i].y) / 2)
-            ell(m.x, m.y, 0.03f, 0.03f, k(0xFF4E342E))
+        // greenish near the stem, brown at the tip
+        oval((u[0].x + u[81].x) / 2, (u[0].y + u[81].y) / 2, 0.13f, 0.1f, al(190, k(0xFF9AAE1E)), 0f, 0.06f)
+        oval((u[40].x + u[41].x) / 2, (u[40].y + u[41].y) / 2, 0.045f, 0.04f, k(0xFF4A2C0E), 0f, 0.016f)
+        val r = Random(101)
+        for (i in 0 until 9) {
+            val j = 4 + r.nextInt(33)
+            val t = 0.2f + r.nextFloat() * 0.6f
+            oval(u[j].x + (u[81 - j].x - u[j].x) * t, u[j].y + (u[81 - j].y - u[j].y) * t,
+                0.006f, 0.004f, al(120, k(0xFF6B4208)), 0f, 0.002f)
         }
-        vignette(k(0xFF6B4A00), 0.04f, 34)
     }
 
-    private fun F.bananaIn() {
-        fillLinear(0f, -0.2f, 0f, 0.3f, k(0xFFFFFDE7), k(0xFFFFF3C4))
+    private fun Pen.bananaIn() {
+        base(k(0xFFFFF2BE))
+        stroke(ridge(0.5f), 0.06f, al(150, k(0xFFF5DE8E)), 0.016f)
+        stroke(ridge(0.5f), 0.008f, al(100, k(0xFFC9A648)), 0.003f)
         val u = item.unit
-        var i = 4
-        while (i < 38) {
-            val m = P((u[i].x + u[81 - i].x) / 2, (u[i].y + u[81 - i].y) / 2)
-            ell(m.x, m.y, 0.006f, 0.006f, Color.argb(160, 60, 40, 10))
-            i += 5
+        var i = 5
+        while (i < 37) {
+            for (t in floatArrayOf(0.45f, 0.56f)) {
+                val j = if (t < 0.5f) i else i + 1
+                oval(u[j].x + (u[81 - j].x - u[j].x) * t, u[j].y + (u[81 - j].y - u[j].y) * t,
+                    0.0065f, 0.0065f, al(190, k(0xFF6E4A14)))
+            }
+            i += 4
         }
-        ridge(0.5f, 0.006f, Color.argb(40, 120, 90, 20))
-        rim(0.022f, k(0xFFFBC02D))
-        vignette(k(0xFF9A7A00), 0.05f, 18)
+        rim(0.032f, al(160, k(0xFFFFF8DC)), 0.008f)
+        rim(0.017f, k(0xFFF6C61C))
     }
 
-    private fun F.carrotOut() {
-        fillLinear(0f, -0.1f, 0f, 0.1f, k(0xFFFF9E40), k(0xFFF57C00), k(0xFFD35400))
-        for (i in 0 until 11) {
-            val x0 = -0.42f + 0.075f * i
-            val h = 0.1f * Math.pow((1.0 - (x0 + 0.5)).coerceAtLeast(0.0), 0.8).toFloat()
-            line(x0, -h * 0.95f, x0 - 0.005f, -h * 0.25f, 0.006f, Color.argb(95, 120, 40, 0))
-            line(x0 + 0.035f, h * 0.25f, x0 + 0.03f, h * 0.95f, 0.006f, Color.argb(95, 120, 40, 0))
+    private fun Pen.carrotOut() {
+        linear(-0.5f, 0f, 0.5f, 0f, k(0xFFF06A10), k(0xFFFB7F14), k(0xFFFF9124))
+        // shallow growth rings
+        val r = Random(111)
+        for (i in 0 until 10) {
+            val u = -0.40f + 0.082f * i + r.nextFloat() * 0.02f
+            val half = 0.1f * (0.5f - u).coerceAtLeast(0f).pow(0.8f)
+            val from = if (i % 2 == 0) -half * 1.1f else half * 1.1f
+            val ringLine = Path().apply { moveTo(u, from); quadTo(u + 0.012f, from * 0.45f, u + 0.004f, from * 0.05f) }
+            stroke(ringLine, 0.007f, al(140, k(0xFFB44A05)), 0.002f)
+            c.save(); c.translate(0.007f, 0f); stroke(ringLine, 0.004f, al(110, k(0xFFFFB45A)), 0.002f); c.restore()
         }
-        line(-0.4f, -0.04f, 0.35f, -0.012f, 0.014f, Color.argb(80, 255, 255, 255))
-        vignette(k(0xFF6B2A00), 0.03f, 36)
+        oval(-0.5f, 0f, 0.05f, 0.09f, al(180, k(0xFF9A6A10)), 0f, 0.025f)
     }
 
-    private fun F.carrotIn() {
-        fillLinear(0f, -0.1f, 0f, 0.1f, k(0xFFFFB74D), k(0xFFFFA726), k(0xFFFB8C00))
-        line(-0.55f, 0f, 0.55f, 0f, 0.045f, Color.argb(130, 255, 224, 178))
-        scatter(111, 40, -0.5f, -0.08f, 0.5f, 0.08f, 0.004f, Color.argb(60, 255, 255, 255))
-        rim(0.014f, k(0xFFE65100))
-    }
-
-    private fun F.sausageOut() {
-        fillLinear(0f, -0.13f, 0f, 0.13f, k(0xFFC96A5A), k(0xFF9E3D2E), k(0xFF6B2519))
+    private fun Pen.carrotIn() {
+        base(k(0xFFFF8A1E))
+        val core = Path().apply { moveTo(-0.49f, -0.036f); lineTo(0.46f, 0f); lineTo(-0.49f, 0.036f); close() }
+        path(core, k(0xFFFFB54A), 0.008f)
+        line(-0.48f, 0f, 0.38f, 0f, 0.01f, al(150, k(0xFFFFD58A)), 0.004f)
         for (i in 0 until 6) {
-            val x0 = -0.35f + 0.13f * i
-            line(x0, -0.14f, x0 + 0.05f, 0.14f, 0.012f, Color.argb(110, 50, 15, 5))
+            val u = -0.38f + i * 0.13f
+            val half = 0.1f * (0.5f - u).coerceAtLeast(0f).pow(0.8f)
+            line(u, -0.012f, u + 0.05f, -half * 0.7f, 0.006f, al(120, k(0xFFFFC166)), 0.003f)
+            line(u + 0.04f, 0.012f, u + 0.09f, half * 0.7f, 0.006f, al(120, k(0xFFFFC166)), 0.003f)
         }
-        line(-0.4f, -0.065f, 0.4f, -0.065f, 0.022f, Color.argb(115, 255, 255, 255))
-        vignette(k(0xFF2A0A04), 0.05f, 38)
+        rim(0.013f, k(0xFFDB5C05))
     }
 
-    private fun F.sausageIn() {
-        fillLinear(0f, -0.13f, 0f, 0.13f, k(0xFFE8A09A), k(0xFFD98880))
-        scatter(121, 55, -0.5f, -0.13f, 0.5f, 0.13f, 0.008f, Color.argb(190, 255, 235, 225))
-        scatter(122, 35, -0.5f, -0.13f, 0.5f, 0.13f, 0.005f, Color.argb(120, 110, 40, 35))
-        rim(0.014f, k(0xFFA5483A))
+    private fun Pen.sausageOut() {
+        linear(-0.5f, 0f, 0.5f, 0f, k(0xFF8A3418), k(0xFFB04E24), k(0xFF8A3418))
+        oval(0f, 0.04f, 0.34f, 0.07f, al(130, k(0xFFC4672E)), 0f, 0.045f)
+        // grill marks
+        for (i in 0 until 4) {
+            val u = -0.27f + 0.17f * i
+            line(u - 0.03f, -0.16f, u + 0.05f, 0.16f, 0.038f, al(180, k(0xFF4A1606)), 0.011f)
+        }
+        // twisted casing ends
+        oval(-0.5f, 0f, 0.035f, 0.05f, al(200, k(0xFF5A200C)), 0f, 0.014f)
+        oval(0.5f, 0f, 0.035f, 0.05f, al(200, k(0xFF5A200C)), 0f, 0.014f)
+    }
+
+    private fun Pen.sausageIn() {
+        radial(0f, 0f, 0.5f, k(0xFFE9958A), k(0xFFE08478), k(0xFFD2705F))
+        val r = Random(121)
+        for (i in 0 until 22) {
+            val u = -0.44f + 0.04f * i + (r.nextFloat() - 0.5f) * 0.02f
+            val v = ((i * 7) % 5 - 2) * 0.036f + (r.nextFloat() - 0.5f) * 0.02f
+            val s = 0.009f + r.nextFloat() * 0.01f
+            oval(u, v, s * 1.3f, s, al(210, k(0xFFFBD9CC)), r.nextFloat() * 180f, 0.003f)
+        }
+        rim(0.032f, al(150, k(0xFFB9503A)), 0.01f)
+        rim(0.015f, k(0xFF8C361C))
     }
 }
