@@ -1,4 +1,4 @@
-package com.example.halfcut
+package com.wraxius.halfcut
 
 import android.content.Context
 import android.graphics.*
@@ -66,6 +66,9 @@ class GameView(ctx: Context) : View(ctx) {
 
     // monetisation (test stand-ins; replace with AdMob / Play Billing)
     private val prefs = ctx.getSharedPreferences("halfcut", Context.MODE_PRIVATE)
+    private var soundOn = prefs.getBoolean("sound", true).also { Sfx.enabled = it }
+    private val btnSound = RectF()
+    private var verdictPlayed = false
     private var single = prefs.getBoolean("single", false)      // single pick: tapping an item starts it
     private var premium = prefs.getBoolean("premium", false)
     private var hardPass = prefs.getBoolean("hardPass", false)   // one-round unlock from a rewarded ad
@@ -223,12 +226,14 @@ class GameView(ctx: Context) : View(ctx) {
         val chord = chordRange(a, sliceUx, sliceUy)
         chordLo = chord?.first ?: -dp(60f); chordHi = chord?.second ?: dp(60f)
         sliceHit = false
+        verdictPlayed = false
         sliceStart = now()
+        Sfx.play(Sfx.Fx.WHOOSH)
         state = S.SLICE
         invalidate()
     }
 
-    private fun toast(s: String) { msg = s; msgUntil = now() + 1800 }
+    private fun toast(s: String) { msg = s; msgUntil = now() + 1800; Sfx.play(Sfx.Fx.BONK, 0.8f) }
 
     // ---------- input ----------
 
@@ -244,7 +249,12 @@ class GameView(ctx: Context) : View(ctx) {
                     lastY = y
                 }
                 if (e.action == MotionEvent.ACTION_UP && !dragged) {
-                if (btnSingle.contains(x, y) || btnMulti.contains(x, y)) {
+                if (btnSound.contains(x, y)) {
+                    soundOn = !soundOn; Sfx.enabled = soundOn
+                    prefs.edit().putBoolean("sound", soundOn).apply()
+                    Sfx.play(Sfx.Fx.TICK)
+                } else if (btnSingle.contains(x, y) || btnMulti.contains(x, y)) {
+                    Sfx.play(Sfx.Fx.TICK)
                     val wantSingle = btnSingle.contains(x, y)
                     if (wantSingle != single) {
                         single = wantSingle; selected.clear()
@@ -265,19 +275,21 @@ class GameView(ctx: Context) : View(ctx) {
                     ITEMS.indices.filter { !isLocked(it) }.shuffled(rnd).forEach {
                         if (selected.size < want && (premium || !isHard(it) || hard++ == 0)) selected.add(it)
                     }
+                    Sfx.play(Sfx.Fx.TAP)
                     if (single) begin()
                 } else if (!single && btnStart.contains(x, y)) {
-                    if (selected.isEmpty()) toast("Pick at least one item") else begin()
+                    if (selected.isEmpty()) toast("Pick at least one item") else { Sfx.play(Sfx.Fx.TAP); begin() }
                 } else {
-                    tabs.forEach { (t, r) -> if (r.contains(x, y) && t != tab) { tab = t; scrollY = 0f } }
+                    tabs.forEach { (t, r) -> if (r.contains(x, y) && t != tab) { tab = t; scrollY = 0f; Sfx.play(Sfx.Fx.TICK) } }
                     cells.forEach { (i, r) ->
                         if (r.contains(x, y)) {
                             if (isLocked(i)) toast("Hard items are locked")
-                            else if (single) { selected.clear(); selected.add(i); begin() }   // single pick: go straight to the cut
-                            else if (!selected.remove(i)) {
+                            else if (single) { Sfx.play(Sfx.Fx.TAP); selected.clear(); selected.add(i); begin() }   // single pick: go straight to the cut
+                            else if (selected.remove(i)) Sfx.play(Sfx.Fx.TICK)      // un-picked
+                            else {
                                 if (selected.size >= 6) toast("Max 6 items")
                                 else if (!premium && isHard(i) && selected.any { isHard(it) }) toast("An ad unlocks just 1 Hard item")
-                                else selected.add(i)
+                                else { selected.add(i); Sfx.play(Sfx.Fx.TAP) }
                             }
                         }
                     }
@@ -377,8 +389,89 @@ class GameView(ctx: Context) : View(ctx) {
         Difficulty.HARD -> Color.rgb(239, 83, 80)
     }
 
+    /** A small speaker icon in the top-right corner: tap to mute or unmute. */
+    private fun drawSpeaker(c: Canvas, w: Float) {
+        val cx = w - dp(30f); val cy = dp(34f)
+        btnSound.set(cx - dp(24f), cy - dp(24f), cx + dp(24f), cy + dp(24f))
+        val col = if (soundOn) Color.rgb(160, 180, 200) else Color.rgb(110, 124, 140)
+        fill.color = col
+        val body = Path().apply {
+            moveTo(cx - dp(11f), cy - dp(4f)); lineTo(cx - dp(6f), cy - dp(4f)); lineTo(cx, cy - dp(9f))
+            lineTo(cx, cy + dp(9f)); lineTo(cx - dp(6f), cy + dp(4f)); lineTo(cx - dp(11f), cy + dp(4f)); close()
+        }
+        c.drawPath(body, fill)
+        stroke.color = col; stroke.strokeWidth = dp(2f)
+        if (soundOn) {
+            c.drawArc(RectF(cx - dp(5f), cy - dp(5f), cx + dp(7f), cy + dp(5f)), -50f, 100f, false, stroke)
+            c.drawArc(RectF(cx - dp(5f), cy - dp(10f), cx + dp(12f), cy + dp(10f)), -50f, 100f, false, stroke)
+        } else {
+            c.drawLine(cx + dp(4f), cy - dp(5f), cx + dp(11f), cy + dp(5f), stroke)
+            c.drawLine(cx + dp(11f), cy - dp(5f), cx + dp(4f), cy + dp(5f), stroke)
+        }
+    }
+
+    /** The app mark: an orange cut in half, the halves just apart, with a blade glint down the gap. r = radius. */
+    private fun drawLogo(c: Canvas, cx: Float, cy: Float, r: Float) {
+        val gap = r * 0.09f
+        // soft shadow on the board
+        fill.color = Color.argb(70, 0, 0, 0)
+        c.drawOval(RectF(cx - r * 0.95f, cy + r * 0.98f, cx + r * 0.95f, cy + r * 1.16f), fill)
+        for (side in intArrayOf(-1, 1)) {
+            val x0 = cx + side * gap
+            val oval = { k: Float -> RectF(x0 - r * k, cy - r * k, x0 + r * k, cy + r * k) }
+            val start = if (side < 0) 90f else -90f; val sweep = 180f
+            fun half(k: Float, col: Int, c2: Int? = null) {
+                fill.color = col; fill.shader = null
+                if (c2 != null) fill.shader = LinearGradient(x0 - r * k, cy - r * k, x0 + r * k, cy + r * k, col, c2, Shader.TileMode.CLAMP)
+                if (c2 != null) fill.color = Color.WHITE
+                c.drawArc(oval(k), start, sweep, true, fill); fill.shader = null
+            }
+            half(1f, Color.rgb(255, 154, 31), Color.rgb(214, 90, 0))
+            half(0.90f, Color.rgb(255, 241, 214))
+            half(0.81f, Color.rgb(255, 194, 71), Color.rgb(255, 142, 18))
+            stroke.color = Color.rgb(255, 241, 214); stroke.strokeWidth = r * 0.055f
+            stroke.strokeCap = Paint.Cap.ROUND
+            for (a in intArrayOf(-72, -36, 0, 36, 72)) {
+                val rad = Math.toRadians(a.toDouble())
+                c.drawLine(x0, cy, x0 + side * r * 0.78f * cos(rad).toFloat(), cy - r * 0.78f * sin(rad).toFloat(), stroke)
+            }
+            stroke.strokeCap = Paint.Cap.BUTT
+        }
+        // glint
+        stroke.color = Color.WHITE; stroke.strokeWidth = r * 0.07f; stroke.strokeCap = Paint.Cap.ROUND
+        c.drawLine(cx, cy - r * 1.12f, cx, cy + r * 1.12f, stroke)
+        stroke.strokeCap = Paint.Cap.BUTT
+        fill.color = Color.WHITE
+        val sp = Path().apply {
+            val sx = cx; val sy = cy - r * 1.15f; val a = r * 0.3f; val b = r * 0.07f
+            moveTo(sx, sy - a); quadTo(sx + b, sy - b, sx + a, sy); quadTo(sx + b, sy + b, sx, sy + a)
+            quadTo(sx - b, sy + b, sx - a, sy); quadTo(sx - b, sy - b, sx, sy - a); close()
+        }
+        c.drawPath(sp, fill)
+    }
+
+    /** Logo and name side by side, centred together: HALF in white, CUT in orange. */
+    private fun drawLockup(c: Canvas, cx: Float, cy: Float) {
+        val r = dp(16f)
+        text.textSize = dp(28f); text.textAlign = Paint.Align.LEFT
+        val wHalf = text.measureText("HALF "); val wCut = text.measureText("CUT")
+        val gapLogo = dp(12f)
+        val total = r * 2 + gapLogo + wHalf + wCut
+        var x = cx - total / 2
+        drawLogo(c, x + r, cy, r)
+        x += r * 2 + gapLogo
+        val base = cy + dp(10f)
+        text.color = Color.WHITE; c.drawText("HALF ", x, base, text)
+        text.color = Color.rgb(255, 154, 31); c.drawText("CUT", x + wHalf, base, text)
+        // a thin underline stroke echoing the cut
+        fill.color = Color.argb(90, 255, 154, 31)
+        c.drawRect(x, base + dp(5f), x + wHalf + wCut, base + dp(6f), fill)
+        text.textAlign = Paint.Align.CENTER
+    }
+
     private fun drawSelect(c: Canvas, w: Float, h: Float) {
-        label(c, "HALF CUT", w / 2, dp(44f), 28f, Color.WHITE)
+        drawLockup(c, w / 2, dp(31f))
+        drawSpeaker(c, w)
         val cols = 4; val m = dp(12f)
 
         // single pick (tap an item to cut it now) or multiple pick (choose up to 6, then Start)
@@ -459,9 +552,9 @@ class GameView(ctx: Context) : View(ctx) {
         }
 
         if (locked) {
-            val half = (w - 2 * m) / 2
-            btnAd.set(m, h - dp(156f), m + half - dp(6f), h - dp(100f))
-            btnBuy.set(m + half + dp(6f), h - dp(156f), w - m, h - dp(100f))
+            val halfW = (w - 2 * m) / 2
+            btnAd.set(m, h - dp(156f), m + halfW - dp(6f), h - dp(100f))
+            btnBuy.set(m + halfW + dp(6f), h - dp(156f), w - m, h - dp(100f))
             button2(c, btnAd, "Watch an ad", "unlock 1 item, 1 round", Color.rgb(94, 96, 206))
             button2(c, btnBuy, "Unlock forever", billing.priceLabel, Color.rgb(230, 126, 34))
         } else { btnAd.setEmpty(); btnBuy.setEmpty() }
@@ -553,8 +646,8 @@ class GameView(ctx: Context) : View(ctx) {
             val hx = sliceOx + ux * head; val hy = sliceOy + uy * head
             val tx = sliceOx + ux * tail; val ty = sliceOy + uy * tail
             stroke.color = Color.argb(255, 0, 0, 0)
-            for ((w, a) in listOf(dp(16f) to 0.16f, dp(9f) to 0.35f, dp(4f) to 1f)) {
-                stroke.strokeWidth = w
+            for ((sw, a) in listOf(dp(16f) to 0.16f, dp(9f) to 0.35f, dp(4f) to 1f)) {
+                stroke.strokeWidth = sw
                 stroke.shader = LinearGradient(tx, ty, hx, hy,
                     Color.argb(0, 255, 255, 255), Color.argb((255 * a * fade).toInt(), 255, 255, 255), Shader.TileMode.CLAMP)
                 c.drawLine(tx, ty, hx, hy, stroke)
@@ -565,6 +658,7 @@ class GameView(ctx: Context) : View(ctx) {
 
         if (t >= hitAt && !sliceHit) {
             sliceHit = true
+            Sfx.play(Sfx.Fx.THUD)
             performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         }
         if (t >= 1f) { weighStart = now(); state = S.WEIGH }
@@ -600,6 +694,7 @@ class GameView(ctx: Context) : View(ctx) {
         val mv = ease((t - 0.35f) / 0.85f)
         val count = ((t - 1.2f) / 0.8f).coerceIn(0f, 1f)
         val verdict = t >= 2.0f
+        if (verdict && !verdictPlayed) { verdictPlayed = true; Sfx.verdict(r.stars) }
 
         val heading = if (verdict) "${r.item.name} — whole weight ${fmt(r.total)}" else r.item.name
         labelFit(c, heading, w / 2, dp(60f), w - dp(32f), 22f, Color.WHITE)

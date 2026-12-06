@@ -1,4 +1,4 @@
-package com.example.halfcut
+package com.wraxius.halfcut
 
 import android.app.AlertDialog
 import android.content.Context

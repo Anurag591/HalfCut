@@ -1,4 +1,4 @@
-package com.example.halfcut
+package com.wraxius.halfcut
 
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
@@ -2027,7 +2027,7 @@ object Art {
 
     private fun Pen.drumstickIn() {
         base(k(0xFFF5E1C4))
-        sunflower(50, 0.4f) { u, v, i ->
+        sunflower(50, 0.4f) { u, v, _ ->
             line(u - 0.4f * 0.0f - 0.18f, v - 0.35f - 0.0f, u - 0.1f, v - 0.28f + 0.0f, 0.007f, al(80, k(0xFFD2B084)), 0.003f)
         }
         stroke(curve(listOf(K(-0.2f, -0.3f, 0f), K(0.4f, 0.42f, 0f), K(0.66f, 0.68f, 0f))), 0.1f, k(0xFFF3EBDD), 0.002f)

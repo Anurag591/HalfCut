@@ -1,4 +1,4 @@
-package com.example.halfcut
+package com.wraxius.halfcut
 
 import kotlin.math.*
 
