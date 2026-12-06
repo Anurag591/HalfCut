@@ -9,5 +9,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(GameView(this))
+        // trace the irregular outlines in the background so the Hard tab opens without a pause
+        Thread { ITEMS.forEach { it.rings } }.start()
     }
 }

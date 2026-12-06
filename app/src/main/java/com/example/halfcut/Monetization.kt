@@ -19,7 +19,7 @@ class StubAds(private val ctx: Context) : AdProvider {
     override fun showRewarded(onRewarded: () -> Unit) {
         AlertDialog.Builder(ctx)
             .setTitle("Test rewarded ad")
-            .setMessage("A real video ad would play here.\nWatch it fully to unlock Hard items for one round.")
+            .setMessage("A real video ad would play here.\nWatch it fully to unlock 1 Hard item for one round.")
             .setPositiveButton("Finish ad") { _, _ -> onRewarded() }
             .setNegativeButton("Close early", null)
             .show()

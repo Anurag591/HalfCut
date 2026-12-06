@@ -10,7 +10,7 @@ import kotlin.math.*
 
 class GameView(ctx: Context) : View(ctx) {
 
-    private enum class S { SELECT, CUT, WEIGH, SUMMARY }
+    private enum class S { SELECT, CUT, SLICE, WEIGH, SUMMARY }
 
     private class Res(val item: Item, val total: Float, val wL: Float, val wR: Float, val stars: Int)
 
@@ -20,12 +20,15 @@ class GameView(ctx: Context) : View(ctx) {
 
     private var state = S.SELECT
     private val selected = LinkedHashSet<Int>()
+    private var tab = Difficulty.EASY
+    private var tabs = listOf<Pair<Difficulty, RectF>>()
     private var queue = listOf<Int>()
     private var current = 0
     private val results = mutableListOf<Res>()
 
     // cut state
-    private var poly = listOf<P>()
+    private var rings = listOf<List<P>>()   // the item on screen: outer edge, then holes
+    private var placed: Placed? = null
     private var artCx = 0f; private var artCy = 0f; private var artSize = 1f
     private var actualGrams = 0f
     private var dragStart: P? = null
@@ -33,9 +36,20 @@ class GameView(ctx: Context) : View(ctx) {
     private var msg: String? = null
     private var msgUntil = 0L
 
+    // knife slice animation
+    private var sliceStart = 0L
+    private var sliceUx = 0f; private var sliceUy = 1f      // direction of the cut line (swipe direction)
+    private var sliceOx = 0f; private var sliceOy = 0f      // a point on the cut line
+    private var chordLo = 0f; private var chordHi = 0f      // where the line is inside the item, px along it
+    private var sliceHit = false
+    private val sliceMs = 650L
+    private val hitAt = 0.36f                               // fraction of the animation when the blade lands
+
     // weigh state
-    private var pieceL = listOf<P>()
-    private var pieceR = listOf<P>()
+    private var pieceL = listOf<List<P>>()
+    private var pieceR = listOf<List<P>>()
+    private var shapeL = Path()
+    private var shapeR = Path()
     private var nrm = P(0f, 1f)          // unit normal of the cut; pieceA sits on +nrm
     private var leftIsA = true
     private var weighStart = 0L
@@ -45,15 +59,19 @@ class GameView(ctx: Context) : View(ctx) {
     private var cells = listOf<Pair<Int, RectF>>()
     private val btnRandom = RectF(); private val btnStart = RectF(); private val btnAgain = RectF()
     private val btnAd = RectF(); private val btnBuy = RectF()
+    private val btnSingle = RectF(); private val btnMulti = RectF()
 
     // monetisation (test stand-ins; replace with AdMob / Play Billing)
     private val prefs = ctx.getSharedPreferences("halfcut", Context.MODE_PRIVATE)
+    private var single = prefs.getBoolean("single", false)      // single pick: tapping an item starts it
     private var premium = prefs.getBoolean("premium", false)
     private var hardPass = prefs.getBoolean("hardPass", false)   // one-round unlock from a rewarded ad
     private val ads: AdProvider = StubAds(ctx)
     private val billing: BillingProvider = StubBilling(ctx)
     private val hardOpen get() = premium || hardPass
-    private fun isLocked(i: Int) = ITEMS[i].difficulty == Difficulty.HARD && !hardOpen
+    private fun isHard(i: Int) = ITEMS[i].difficulty == Difficulty.HARD
+    private fun isLocked(i: Int) = isHard(i) && !hardOpen
+    private val upright by lazy { HashMap<Int, Placed>() }
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -67,21 +85,6 @@ class GameView(ctx: Context) : View(ctx) {
 
     private fun now() = System.currentTimeMillis()
 
-    private fun path(pts: List<P>, ox: Float = 0f, oy: Float = 0f, s: Float = 1f): Path {
-        val p = Path()
-        pts.forEachIndexed { i, q ->
-            val x = ox + q.x * s; val y = oy + q.y * s
-            if (i == 0) p.moveTo(x, y) else p.lineTo(x, y)
-        }
-        p.close()
-        return p
-    }
-
-    private fun drawShape(c: Canvas, p: Path, item: Item) {
-        fill.color = item.flesh; c.drawPath(p, fill)
-        stroke.color = item.skin; stroke.strokeWidth = dp(4f); c.drawPath(p, stroke)
-    }
-
     private fun label(c: Canvas, s: String, x: Float, y: Float, sizeSp: Float, color: Int) {
         text.color = color; text.textSize = dp(sizeSp); c.drawText(s, x, y, text)
     }
@@ -91,13 +94,11 @@ class GameView(ctx: Context) : View(ctx) {
         label(c, s, r.centerX(), r.centerY() + dp(7f), 18f, Color.WHITE)
     }
 
-    private fun area(pts: List<P>): Float {
+    /** Area of the outer ring minus the holes. */
+    private fun area(parts: List<List<P>>): Float {
         var a = 0f
-        for (i in pts.indices) {
-            val p = pts[i]; val q = pts[(i + 1) % pts.size]
-            a += p.x * q.y - q.x * p.y
-        }
-        return abs(a) / 2f
+        parts.forEachIndexed { i, ring -> if (ring.size >= 3) a += if (i == 0) ringArea(ring) else -ringArea(ring) }
+        return a
     }
 
     /** Keep the part of [pts] where sign * cross(dir, p - a) >= 0 (Sutherland–Hodgman against one half-plane). */
@@ -116,8 +117,22 @@ class GameView(ctx: Context) : View(ctx) {
         return out
     }
 
-    private fun bbox(pts: List<P>) =
-        RectF(pts.minOf { it.x }, pts.minOf { it.y }, pts.maxOf { it.x }, pts.maxOf { it.y })
+    private fun bbox(parts: List<List<P>>): RectF {
+        val pts = parts[0]           // holes never reach outside the outer ring
+        return RectF(pts.minOf { it.x }, pts.minOf { it.y }, pts.maxOf { it.x }, pts.maxOf { it.y })
+    }
+
+    /** The part of [whole] on one side of the cut line through [a] with direction (ux, uy). */
+    private fun half(whole: Path, a: P, ux: Float, uy: Float, sign: Float): Path {
+        val far = 4f * (width + height)
+        val nx = -uy * sign * far; val ny = ux * sign * far
+        val plane = Path().apply {
+            moveTo(a.x - ux * far, a.y - uy * far); lineTo(a.x + ux * far, a.y + uy * far)
+            lineTo(a.x + ux * far + nx, a.y + uy * far + ny); lineTo(a.x - ux * far + nx, a.y - uy * far + ny)
+            close()
+        }
+        return Path().apply { op(whole, plane, Path.Op.INTERSECT) }
+    }
 
     private fun ease(t: Float): Float { val x = t.coerceIn(0f, 1f); return x * x * (3 - 2 * x) }
     private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
@@ -139,6 +154,14 @@ class GameView(ctx: Context) : View(ctx) {
 
     // ---------- game flow ----------
 
+    /** Starts the round with whatever is selected. An ad unlock is good for one round only. */
+    private fun begin() {
+        if (!premium && selected.any { isHard(it) }) {
+            hardPass = false; prefs.edit().putBoolean("hardPass", false).apply()
+        }
+        startRound()
+    }
+
     private fun startRound() {
         results.clear()
         queue = selected.toList().shuffled(rnd)
@@ -148,9 +171,14 @@ class GameView(ctx: Context) : View(ctx) {
 
     private fun startCut() {
         val item = ITEMS[queue[current]]
-        val size = min(width * 0.74f, height * 0.42f)
+        // medium and hard items turn up at a random angle, sometimes mirrored, so a winning cut can't be memorised
+        val turned = item.difficulty != Difficulty.EASY
+        val pl = if (turned) item.place(rnd.nextInt(360).toFloat(), rnd.nextBoolean()) else item.place()
+        val room = if (turned) 0.9f else 1f     // stems, leaves and feelers stick out
+        val size = room * min(width * 0.74f, height * 0.42f) / max(pl.width, pl.height)
         val cx = width / 2f; val cy = height * 0.48f
-        poly = item.unit.map { P(cx + it.x * size, cy + it.y * size) }
+        placed = pl
+        rings = pl.rings.map { ring -> ring.map { P(cx + it.x * size, cy + it.y * size) } }
         artCx = cx; artCy = cy; artSize = size
         actualGrams = item.baseGrams * (0.9f + rnd.nextFloat() * 0.2f)
         dragStart = null; dragNow = null; msg = null
@@ -161,11 +189,11 @@ class GameView(ctx: Context) : View(ctx) {
         val dx = b.x - a.x; val dy = b.y - a.y
         val len = hypot(dx, dy)
         if (len < dp(60f)) { toast("Swipe a longer line across the item"); return }
-        val pa = clip(poly, a, dx, dy, 1f)
-        val pb = clip(poly, a, dx, dy, -1f)
-        val total = area(poly)
-        val aa = if (pa.size >= 3) area(pa) else 0f
-        val ab = if (pb.size >= 3) area(pb) else 0f
+        val pa = rings.map { clip(it, a, dx, dy, 1f) }
+        val pb = rings.map { clip(it, a, dx, dy, -1f) }
+        val total = area(rings)
+        val aa = if (pa[0].size >= 3) area(pa) else 0f
+        val ab = if (pb[0].size >= 3) area(pb) else 0f
         if (aa < total * 0.01f || ab < total * 0.01f) { toast("Missed! Draw the line across the item"); return }
 
         val wa = actualGrams * aa / total
@@ -175,6 +203,11 @@ class GameView(ctx: Context) : View(ctx) {
                   else ba.centerY() < bb.centerY()
         pieceL = if (leftIsA) pa else pb
         pieceR = if (leftIsA) pb else pa
+        val whole = Art.ringsPath(rings)
+        val sa = half(whole, a, dx / len, dy / len, 1f)
+        val sb = half(whole, a, dx / len, dy / len, -1f)
+        shapeL = if (leftIsA) sa else sb
+        shapeR = if (leftIsA) sb else sa
         val wL = if (leftIsA) wa else wb
         val wR = if (leftIsA) wb else wa
         nrm = P(-dy / len, dx / len)
@@ -182,9 +215,13 @@ class GameView(ctx: Context) : View(ctx) {
         val diffPct = abs(wL - wR) / actualGrams * 100f
         val stars = when { diffPct <= 2f -> 3; diffPct <= 5f -> 2; diffPct <= 10f -> 1; else -> 0 }
         res = Res(ITEMS[queue[current]], actualGrams, wL, wR, stars).also { results.add(it) }
-        weighStart = now()
-        state = S.WEIGH
-        performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        // the knife comes down along the swipe line, with the hand behind it where the swipe began
+        sliceUx = dx / len; sliceUy = dy / len; sliceOx = a.x; sliceOy = a.y
+        val chord = chordRange(a, sliceUx, sliceUy)
+        chordLo = chord?.first ?: -dp(60f); chordHi = chord?.second ?: dp(60f)
+        sliceHit = false
+        sliceStart = now()
+        state = S.SLICE
         invalidate()
     }
 
@@ -196,7 +233,13 @@ class GameView(ctx: Context) : View(ctx) {
         val x = e.x; val y = e.y
         when (state) {
             S.SELECT -> if (e.action == MotionEvent.ACTION_UP) {
-                if (!hardOpen && btnAd.contains(x, y)) {
+                if (btnSingle.contains(x, y) || btnMulti.contains(x, y)) {
+                    val wantSingle = btnSingle.contains(x, y)
+                    if (wantSingle != single) {
+                        single = wantSingle; selected.clear()
+                        prefs.edit().putBoolean("single", single).apply()
+                    }
+                } else if (!hardOpen && btnAd.contains(x, y)) {
                     ads.showRewarded {
                         hardPass = true; prefs.edit().putBoolean("hardPass", true).apply(); invalidate()
                     }
@@ -206,21 +249,24 @@ class GameView(ctx: Context) : View(ctx) {
                     }
                 } else if (btnRandom.contains(x, y)) {
                     selected.clear()
-                    ITEMS.indices.filter { !isLocked(it) }.shuffled(rnd).take(3).forEach { selected.add(it) }
-                } else if (btnStart.contains(x, y)) {
-                    if (selected.isEmpty()) toast("Pick at least one item") else {
-                        // an ad unlock is good for one round only
-                        if (!premium && selected.any { ITEMS[it].difficulty == Difficulty.HARD }) {
-                            hardPass = false; prefs.edit().putBoolean("hardPass", false).apply()
-                        }
-                        startRound()
+                    var hard = 0
+                    val want = if (single) 1 else 3
+                    ITEMS.indices.filter { !isLocked(it) }.shuffled(rnd).forEach {
+                        if (selected.size < want && (premium || !isHard(it) || hard++ == 0)) selected.add(it)
                     }
+                    if (single) begin()
+                } else if (!single && btnStart.contains(x, y)) {
+                    if (selected.isEmpty()) toast("Pick at least one item") else begin()
                 } else {
+                    tabs.forEach { (t, r) -> if (r.contains(x, y)) tab = t }
                     cells.forEach { (i, r) ->
                         if (r.contains(x, y)) {
                             if (isLocked(i)) toast("Hard items are locked")
+                            else if (single) { selected.clear(); selected.add(i); begin() }   // single pick: go straight to the cut
                             else if (!selected.remove(i)) {
-                                if (selected.size >= 6) toast("Max 6 items") else selected.add(i)
+                                if (selected.size >= 6) toast("Max 6 items")
+                                else if (!premium && isHard(i) && selected.any { isHard(it) }) toast("An ad unlocks just 1 Hard item")
+                                else selected.add(i)
                             }
                         }
                     }
@@ -240,6 +286,7 @@ class GameView(ctx: Context) : View(ctx) {
                 }
                 invalidate()
             }
+            S.SLICE -> {}      // the knife is busy
             S.WEIGH -> if (e.action == MotionEvent.ACTION_UP) {
                 val t = (now() - weighStart) / 1000f
                 if (t < 2.0f) weighStart = now() - 2100   // skip the animation
@@ -250,7 +297,7 @@ class GameView(ctx: Context) : View(ctx) {
                 invalidate()
             }
             S.SUMMARY -> if (e.action == MotionEvent.ACTION_UP && btnAgain.contains(x, y)) {
-                selected.removeAll { isLocked(it) }; state = S.SELECT; invalidate()
+                selected.clear(); state = S.SELECT; invalidate()
             }
         }
         return true
@@ -264,6 +311,7 @@ class GameView(ctx: Context) : View(ctx) {
         when (state) {
             S.SELECT -> drawSelect(c, w, h)
             S.CUT -> drawCut(c, w, h)
+            S.SLICE -> drawSlice(c, w, h)
             S.WEIGH -> drawWeigh(c, w, h)
             S.SUMMARY -> drawSummary(c, w, h)
         }
@@ -271,7 +319,12 @@ class GameView(ctx: Context) : View(ctx) {
         val m = msg
         if (m != null) {
             if (now() < msgUntil) {
-                label(c, m, w / 2, h - dp(110f), 17f, Color.rgb(255, 213, 79))
+                if (state == S.SELECT) {
+                    // on the select screen the message replaces the hint line under the tabs
+                    fill.color = Color.rgb(30, 42, 58)
+                    c.drawRect(dp(12f), dp(138f), w - dp(12f), dp(160f), fill)
+                    labelFit(c, m, w / 2, dp(154f), w - dp(24f), 14f, Color.rgb(255, 213, 79))
+                } else label(c, m, w / 2, h - dp(110f), 17f, Color.rgb(255, 213, 79))
                 postInvalidateOnAnimation()
             } else msg = null
         }
@@ -306,72 +359,188 @@ class GameView(ctx: Context) : View(ctx) {
         c.drawRoundRect(r, dp(20f), dp(20f), stroke)
     }
 
+    private fun tabColor(d: Difficulty) = when (d) {
+        Difficulty.EASY -> Color.rgb(102, 187, 106)
+        Difficulty.MEDIUM -> Color.rgb(255, 167, 38)
+        Difficulty.HARD -> Color.rgb(239, 83, 80)
+    }
+
     private fun drawSelect(c: Canvas, w: Float, h: Float) {
-        label(c, "HALF CUT", w / 2, dp(52f), 32f, Color.WHITE)
-        label(c, "Pick up to 6 items to slice in half  (${selected.size} chosen)", w / 2, dp(78f), 13f, Color.rgb(160, 180, 200))
-        val cols = 4; val m = dp(12f); val top = dp(92f); val bottom = h - dp(100f)
-        val sections = listOf(Difficulty.EASY, Difficulty.MEDIUM, Difficulty.HARD)
-        val headerH = dp(30f)
-        val rowsPer = sections.map { sec -> (ITEMS.count { it.difficulty == sec } + cols - 1) / cols }
-        val rowH = min(dp(150f), (bottom - top - headerH * sections.size) / rowsPer.sum())
-        val cw = (w - 2 * m) / cols
-        val list = ArrayList<Pair<Int, RectF>>()
-        var y = top
-        sections.forEachIndexed { si, diff ->
-            val color = when (diff) {
-                Difficulty.EASY -> Color.rgb(102, 187, 106)
-                Difficulty.MEDIUM -> Color.rgb(255, 167, 38)
-                Difficulty.HARD -> Color.rgb(239, 83, 80)
-            }
-            val locked = diff == Difficulty.HARD && !hardOpen
-            val note = when {
-                diff != Difficulty.HARD -> ""
-                premium -> "  -  unlocked"
-                hardPass -> "  -  unlocked for 1 round"
-                else -> "  -  LOCKED"
-            }
-            text.textAlign = Paint.Align.LEFT
-            label(c, diff.name + note, m + dp(4f), y + dp(21f), 14f, color)
-            text.textAlign = Paint.Align.CENTER
-            y += headerH
-            val rowTop = y
-            val idx = ITEMS.indices.filter { ITEMS[it].difficulty == diff }
-            idx.forEachIndexed { k, i ->
-                val item = ITEMS[i]
-                val r = RectF(m + (k % cols) * cw + dp(3f), rowTop + (k / cols) * rowH + dp(3f),
-                    m + (k % cols + 1) * cw - dp(3f), rowTop + (k / cols + 1) * rowH - dp(3f))
-                list.add(i to r)
-                val sel = i in selected
-                fill.color = if (sel) Color.rgb(38, 110, 120) else Color.rgb(44, 60, 80)
-                c.drawRoundRect(r, dp(12f), dp(12f), fill)
-                if (sel) {
-                    stroke.color = Color.rgb(77, 208, 225); stroke.strokeWidth = dp(3f)
-                    c.drawRoundRect(r, dp(12f), dp(12f), stroke)
-                }
-                val size = min(r.width() * 0.8f, r.height() * 0.5f)
-                val pth = path(item.unit, r.centerX(), r.centerY() - dp(8f), size)
-                Art.draw(c, item, false, pth, r.centerX(), r.centerY() - dp(8f), size, d, false)
-                labelFit(c, item.name, r.centerX(), r.bottom - dp(9f), r.width() - dp(6f), 11f, Color.WHITE)
-                if (locked) {
-                    fill.color = Color.argb(170, 30, 42, 58); c.drawRoundRect(r, dp(12f), dp(12f), fill)
-                }
-            }
-            if (locked) {
-                val cy = rowTop + rowsPer[si] * rowH / 2
-                val half = (w - 2 * m) / 2
-                val bh = min(dp(30f), rowH / 2 - dp(22f))      // leave the item names visible on short screens
-                btnAd.set(m + dp(4f), cy - bh, m + half - dp(4f), cy + bh)
-                btnBuy.set(m + half + dp(4f), cy - bh, w - m - dp(4f), cy + bh)
-                button2(c, btnAd, "Watch an ad", "unlock for 1 round", Color.rgb(94, 96, 206))
-                button2(c, btnBuy, "Unlock forever", billing.priceLabel, Color.rgb(230, 126, 34))
-            } else if (diff == Difficulty.HARD) { btnAd.setEmpty(); btnBuy.setEmpty() }
-            y += rowsPer[si] * rowH
+        label(c, "HALF CUT", w / 2, dp(44f), 28f, Color.WHITE)
+        val cols = 4; val m = dp(12f)
+
+        // single pick (tap an item to cut it now) or multiple pick (choose up to 6, then Start)
+        val half = (w - 2 * m) / 2
+        btnSingle.set(m + dp(3f), dp(54f), m + half - dp(3f), dp(88f))
+        btnMulti.set(m + half + dp(3f), dp(54f), w - m - dp(3f), dp(88f))
+        for ((r, label, on) in listOf(Triple(btnSingle, "Single pick", single), Triple(btnMulti, "Multiple pick", !single))) {
+            fill.color = if (on) Color.rgb(77, 208, 225) else Color.rgb(44, 60, 80)
+            c.drawRoundRect(r, dp(17f), dp(17f), fill)
+            labelFit(c, label, r.centerX(), r.centerY() + dp(5f), r.width() - dp(12f), 14f, if (on) Color.rgb(12, 30, 38) else Color.rgb(160, 180, 200))
         }
-        cells = list
-        btnRandom.set(m, h - dp(84f), w / 2 - m / 2, h - dp(28f))
-        btnStart.set(w / 2 + m / 2, h - dp(84f), w - m, h - dp(28f))
-        button(c, btnRandom, "Random 3", Color.rgb(94, 96, 206))
-        button(c, btnStart, "Start (${selected.size})", if (selected.isEmpty()) Color.rgb(90, 100, 110) else Color.rgb(46, 160, 90))
+
+        // difficulty tabs, each showing how many of its items are picked
+        val tw = (w - 2 * m) / Difficulty.values().size
+        tabs = Difficulty.values().mapIndexed { i, t ->
+            val r = RectF(m + i * tw + dp(3f), dp(96f), m + (i + 1) * tw - dp(3f), dp(134f))
+            val on = t == tab
+            fill.color = if (on) tabColor(t) else Color.rgb(44, 60, 80)
+            c.drawRoundRect(r, dp(12f), dp(12f), fill)
+            val n = selected.count { ITEMS[it].difficulty == t }
+            labelFit(c, if (n > 0) "${t.name} ($n)" else t.name, r.centerX(), r.centerY() + dp(5f), r.width() - dp(8f), 14f,
+                if (on) Color.rgb(20, 28, 40) else tabColor(t))
+            t to r
+        }
+
+        val locked = tab == Difficulty.HARD && !hardOpen
+        val note = when {
+            tab == Difficulty.EASY -> "Even shapes with an obvious middle"
+            tab == Difficulty.MEDIUM -> "One mirror line or none, turned a new way every time"
+            premium -> "Extreme shapes, turned a new way every time"
+            hardPass -> "Unlocked: pick 1 Hard item for this round"
+            else -> "Extreme shapes. LOCKED"
+        }
+        labelFit(c, if (single) "Tap an item to cut it now" else note, w / 2, dp(154f), w - dp(24f), 13f, Color.rgb(160, 180, 200))
+
+        val top = dp(164f); val bottom = h - dp(if (locked) 168f else 96f)
+        val idx = ITEMS.indices.filter { ITEMS[it].difficulty == tab }
+        val rows = (idx.size + cols - 1) / cols
+        val rowH = min(dp(150f), (bottom - top) / rows)
+        val cw = (w - 2 * m) / cols
+        cells = idx.mapIndexed { k, i ->
+            val item = ITEMS[i]
+            // centre a short last row
+            val inRow = min(cols, idx.size - (k / cols) * cols)
+            val left = m + (cols - inRow) * cw / 2 + (k % cols) * cw
+            val r = RectF(left + dp(3f), top + (k / cols) * rowH + dp(3f), left + cw - dp(3f), top + (k / cols + 1) * rowH - dp(3f))
+            val sel = i in selected
+            fill.color = if (sel) Color.rgb(38, 110, 120) else Color.rgb(44, 60, 80)
+            c.drawRoundRect(r, dp(12f), dp(12f), fill)
+            if (sel) {
+                stroke.color = Color.rgb(77, 208, 225); stroke.strokeWidth = dp(3f)
+                c.drawRoundRect(r, dp(12f), dp(12f), stroke)
+            }
+            val size = min(r.width() * 0.76f, r.height() * 0.55f)
+            val iy = r.centerY() - dp(7f)
+            Art.draw(c, upright.getOrPut(i) { item.place() }, false, Art.ringsPath(item.rings, r.centerX(), iy, size), r.centerX(), iy, size, d, false)
+            labelFit(c, item.name, r.centerX(), r.bottom - dp(8f), r.width() - dp(6f), 11f, Color.WHITE)
+            if (locked) {
+                fill.color = Color.argb(150, 30, 42, 58); c.drawRoundRect(r, dp(12f), dp(12f), fill)
+            }
+            i to r
+        }
+
+        if (locked) {
+            val half = (w - 2 * m) / 2
+            btnAd.set(m, h - dp(156f), m + half - dp(6f), h - dp(100f))
+            btnBuy.set(m + half + dp(6f), h - dp(156f), w - m, h - dp(100f))
+            button2(c, btnAd, "Watch an ad", "unlock 1 item, 1 round", Color.rgb(94, 96, 206))
+            button2(c, btnBuy, "Unlock forever", billing.priceLabel, Color.rgb(230, 126, 34))
+        } else { btnAd.setEmpty(); btnBuy.setEmpty() }
+
+        if (single) {
+            btnRandom.set(m, h - dp(84f), w - m, h - dp(28f)); btnStart.setEmpty()
+            button(c, btnRandom, "Random item", Color.rgb(94, 96, 206))
+        } else {
+            btnRandom.set(m, h - dp(84f), w / 2 - m / 2, h - dp(28f))
+            btnStart.set(w / 2 + m / 2, h - dp(84f), w - m, h - dp(28f))
+            button(c, btnRandom, "Random 3", Color.rgb(94, 96, 206))
+            button(c, btnStart, "Start (${selected.size})", if (selected.isEmpty()) Color.rgb(90, 100, 110) else Color.rgb(46, 160, 90))
+        }
+    }
+
+    private fun insideItem(x: Float, y: Float): Boolean {
+        var odd = false
+        for (r in rings) {
+            var j = r.size - 1
+            for (i in r.indices) {
+                if ((r[i].y > y) != (r[j].y > y) && x < r[i].x + (y - r[i].y) / (r[j].y - r[i].y) * (r[j].x - r[i].x)) odd = !odd
+                j = i
+            }
+        }
+        return odd
+    }
+
+    /** Where the line through [a] along (ux, uy) is inside the item, as distances along the line. */
+    private fun chordRange(a: P, ux: Float, uy: Float): Pair<Float, Float>? {
+        if (rings.isEmpty()) return null
+        val ts = rings[0].map { (it.x - a.x) * ux + (it.y - a.y) * uy }
+        val t0 = ts.min(); val t1 = ts.max()
+        var lo = Float.MAX_VALUE; var hi = -Float.MAX_VALUE
+        for (i in 0..160) {
+            val t = t0 + (t1 - t0) * i / 160f
+            if (insideItem(a.x + ux * t, a.y + uy * t)) { lo = min(lo, t); hi = max(hi, t) }
+        }
+        return if (hi >= lo) lo to hi else null
+    }
+
+    private fun drawSlice(c: Canvas, w: Float, h: Float) {
+        val item = ITEMS[queue[current]]
+        val t = (now() - sliceStart).toFloat() / sliceMs
+        val ux = sliceUx; val uy = sliceUy
+        val since = max(0f, t - hitAt)
+
+        // the thud: board and item shake across the line and settle
+        val shake = if (t > hitAt) dp(3.4f) * exp(-9f * since) * sin(70f * since) else 0f
+        c.save(); c.translate(-uy * shake, ux * shake)
+        label(c, "Item ${current + 1} of ${queue.size}", w / 2, dp(50f), 16f, Color.rgb(160, 180, 200))
+        label(c, item.name, w / 2, dp(86f), 30f, Color.WHITE)
+        drawBoard(c, RectF(w * 0.04f, max(h * 0.2f, dp(124f)), w * 0.96f, h * 0.76f))
+        val pl = placed ?: return
+        val whole = Art.ringsPath(rings)
+        Art.draw(c, pl, false, whole, artCx, artCy, artSize, d, true)
+
+        val x0 = sliceOx + ux * chordLo; val y0 = sliceOy + uy * chordLo
+        val x1 = sliceOx + ux * chordHi; val y1 = sliceOy + uy * chordHi
+        if (t >= hitAt) {
+            // the cut opens along the line the blade landed on
+            val gap = dp(2.2f) + dp(4.5f) * ease(since / 0.5f)
+            c.save(); c.clipPath(whole)
+            stroke.color = Color.argb(190, 38, 18, 8); stroke.strokeWidth = gap; c.drawLine(x0, y0, x1, y1, stroke)
+            stroke.color = Color.argb(150, 255, 248, 232); stroke.strokeWidth = dp(1.1f)
+            c.drawLine(x0 - uy * (gap / 2 + dp(0.6f)), y0 + ux * (gap / 2 + dp(0.6f)),
+                x1 - uy * (gap / 2 + dp(0.6f)), y1 + ux * (gap / 2 + dp(0.6f)), stroke)
+            c.restore()
+            // crumbs thrown out to both sides of the cut
+            val g = Random(42)
+            for (i in 0 until 18) {
+                val f = g.nextFloat(); val side = if (i % 2 == 0) 1f else -1f
+                val speed = dp(26f + 52f * g.nextFloat()); val drift = (g.nextFloat() - 0.5f) * dp(30f)
+                val travel = speed * (1f - exp(-7f * since)); val life = (1f - since / 0.5f).coerceIn(0f, 1f)
+                val px = lerp(x0, x1, f) - uy * side * (dp(4f) + travel) + ux * drift * (1f - life)
+                val py = lerp(y0, y1, f) + ux * side * (dp(4f) + travel) + uy * drift * (1f - life)
+                val col = if (i % 3 == 0) item.skin else item.flesh
+                fill.color = Color.argb((230 * life).toInt(), Color.red(col), Color.green(col), Color.blue(col))
+                c.drawCircle(px, py, dp(1.6f + 2.2f * g.nextFloat()) * (0.5f + 0.5f * life), fill)
+            }
+        }
+        c.restore()
+
+        // a bright streak sweeps along the swipe line, through the item
+        if (t < hitAt + 0.12f) {
+            val run = ease((t / hitAt).coerceIn(0f, 1f))
+            val head = lerp(chordLo - dp(50f), chordHi + dp(30f), run)
+            val tail = head - dp(170f)
+            val fade = if (t < hitAt) 1f else (1f - (t - hitAt) / 0.12f).coerceIn(0f, 1f)
+            val hx = sliceOx + ux * head; val hy = sliceOy + uy * head
+            val tx = sliceOx + ux * tail; val ty = sliceOy + uy * tail
+            stroke.color = Color.argb(255, 0, 0, 0)
+            for ((w, a) in listOf(dp(16f) to 0.16f, dp(9f) to 0.35f, dp(4f) to 1f)) {
+                stroke.strokeWidth = w
+                stroke.shader = LinearGradient(tx, ty, hx, hy,
+                    Color.argb(0, 255, 255, 255), Color.argb((255 * a * fade).toInt(), 255, 255, 255), Shader.TileMode.CLAMP)
+                c.drawLine(tx, ty, hx, hy, stroke)
+            }
+            stroke.shader = null
+            fill.color = Color.argb((255 * fade).toInt(), 255, 255, 255); c.drawCircle(hx, hy, dp(9f), fill)
+        }
+
+        if (t >= hitAt && !sliceHit) {
+            sliceHit = true
+            performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        }
+        if (t >= 1f) { weighStart = now(); state = S.WEIGH }
+        postInvalidateOnAnimation()
     }
 
     private fun drawCut(c: Canvas, w: Float, h: Float) {
@@ -380,8 +549,7 @@ class GameView(ctx: Context) : View(ctx) {
         label(c, item.name, w / 2, dp(86f), 30f, Color.WHITE)
         label(c, "Swipe a line across it to cut it in half", w / 2, dp(112f), 14f, Color.rgb(160, 180, 200))
         drawBoard(c, RectF(w * 0.04f, max(h * 0.2f, dp(124f)), w * 0.96f, h * 0.76f))
-        val whole = path(poly)
-        Art.draw(c, item, false, whole, artCx, artCy, artSize, d, true)
+        Art.draw(c, placed ?: return, false, Art.ringsPath(rings), artCx, artCy, artSize, d, true)
 
         val a = dragStart; val b = dragNow
         if (a != null && b != null) {
@@ -412,6 +580,8 @@ class GameView(ctx: Context) : View(ctx) {
         val platY = min(h * 0.58f, h - dp(300f))
         val xs = floatArrayOf(w * 0.26f, w * 0.74f)
         val pieces = listOf(pieceL, pieceR)
+        val shapes = listOf(shapeL, shapeR)
+        val pl = placed ?: return
         val ws = floatArrayOf(r.wL, r.wR)
         for (k in 0..1) {
             // scale platform + display
@@ -424,8 +594,7 @@ class GameView(ctx: Context) : View(ctx) {
             label(c, fmt(ws[k] * count), dr.centerX(), dr.centerY() + dp(9f), 24f, Color.rgb(105, 240, 174))
 
             // piece
-            val pts = pieces[k]
-            val bb = bbox(pts)
+            val bb = bbox(pieces[k])
             val depth = Art.depth(r.item, true) * artSize
             val s = min(1f, min(w * 0.36f / bb.width(), min(h * 0.26f, platY - dp(90f)) / (bb.height() + depth)))
             val isA = (k == 0) == leftIsA
@@ -435,7 +604,7 @@ class GameView(ctx: Context) : View(ctx) {
             val px = lerp(sx, tx, mv); val py = lerp(sy, ty, mv); val sc = lerp(1f, s, mv)
             c.save()
             c.translate(px, py); c.scale(sc, sc); c.translate(-bb.centerX(), -bb.centerY())
-            Art.draw(c, r.item, true, path(pts), artCx, artCy, artSize, d, true)
+            Art.draw(c, pl, true, shapes[k], artCx, artCy, artSize, d, true)
             c.restore()
         }
         if (!verdict) return
@@ -478,8 +647,8 @@ class GameView(ctx: Context) : View(ctx) {
         for (r in results) {
             val row = RectF(w * 0.06f, y - dp(26f), w * 0.94f, y - dp(38f) + step)
             fill.color = Color.rgb(44, 60, 80); c.drawRoundRect(row, dp(12f), dp(12f), fill)
-            val tp = path(r.item.unit, row.left + dp(36f), row.centerY(), dp(34f))
-            Art.draw(c, r.item, false, tp, row.left + dp(36f), row.centerY(), dp(34f), d, false)
+            val tp = Art.ringsPath(r.item.rings, row.left + dp(36f), row.centerY(), dp(34f))
+            Art.draw(c, r.item.place(), false, tp, row.left + dp(36f), row.centerY(), dp(34f), d, false)
             text.textAlign = Paint.Align.LEFT
             label(c, r.item.name, row.left + dp(70f), row.centerY() - dp(2f), 16f, Color.WHITE)
             label(c, "%.0f%% / %.0f%%".format(r.wL / (r.wL + r.wR) * 100, r.wR / (r.wL + r.wR) * 100), row.left + dp(70f), row.centerY() + dp(18f), 12f, Color.rgb(160, 180, 200))
