@@ -10,6 +10,10 @@ class MainActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(GameView(this))
         // trace the irregular outlines in the background so the Hard tab opens without a pause
-        Thread { ITEMS.forEach { it.rings } }.start()
+        Thread {
+            ITEMS.forEach { it.rings }
+            // and draw the thumbnails, so scrolling through the tabs doesn't hitch
+            ITEMS.forEach { Art.warm(it.place()) }
+        }.start()
     }
 }

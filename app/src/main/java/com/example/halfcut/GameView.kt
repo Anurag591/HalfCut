@@ -21,6 +21,9 @@ class GameView(ctx: Context) : View(ctx) {
     private var state = S.SELECT
     private val selected = LinkedHashSet<Int>()
     private var tab = Difficulty.EASY
+    private var scrollY = 0f                 // how far the item grid is scrolled
+    private var maxScroll = 0f
+    private var downY = 0f; private var lastY = 0f; private var dragged = false
     private var tabs = listOf<Pair<Difficulty, RectF>>()
     private var queue = listOf<Int>()
     private var current = 0
@@ -232,7 +235,15 @@ class GameView(ctx: Context) : View(ctx) {
     override fun onTouchEvent(e: MotionEvent): Boolean {
         val x = e.x; val y = e.y
         when (state) {
-            S.SELECT -> if (e.action == MotionEvent.ACTION_UP) {
+            S.SELECT -> {
+                // dragging up and down scrolls the item grid; a tap that didn't drag picks an item
+                if (e.action == MotionEvent.ACTION_DOWN) { downY = y; lastY = y; dragged = false }
+                else if (e.action == MotionEvent.ACTION_MOVE) {
+                    if (!dragged && abs(y - downY) > dp(8f)) dragged = true
+                    if (dragged) { scrollY = (scrollY - (y - lastY)).coerceIn(0f, maxScroll); invalidate() }
+                    lastY = y
+                }
+                if (e.action == MotionEvent.ACTION_UP && !dragged) {
                 if (btnSingle.contains(x, y) || btnMulti.contains(x, y)) {
                     val wantSingle = btnSingle.contains(x, y)
                     if (wantSingle != single) {
@@ -258,7 +269,7 @@ class GameView(ctx: Context) : View(ctx) {
                 } else if (!single && btnStart.contains(x, y)) {
                     if (selected.isEmpty()) toast("Pick at least one item") else begin()
                 } else {
-                    tabs.forEach { (t, r) -> if (r.contains(x, y)) tab = t }
+                    tabs.forEach { (t, r) -> if (r.contains(x, y) && t != tab) { tab = t; scrollY = 0f } }
                     cells.forEach { (i, r) ->
                         if (r.contains(x, y)) {
                             if (isLocked(i)) toast("Hard items are locked")
@@ -272,6 +283,7 @@ class GameView(ctx: Context) : View(ctx) {
                     }
                 }
                 invalidate()
+                }
             }
             S.CUT -> {
                 when (e.action) {
@@ -405,14 +417,20 @@ class GameView(ctx: Context) : View(ctx) {
         val top = dp(164f); val bottom = h - dp(if (locked) 168f else 96f)
         val idx = ITEMS.indices.filter { ITEMS[it].difficulty == tab }
         val rows = (idx.size + cols - 1) / cols
-        val rowH = min(dp(150f), (bottom - top) / rows)
+        // with more than three rows the grid scrolls; the fourth row peeks out to show there is more
+        val rowH = if (rows <= 3) min(dp(150f), (bottom - top) / rows) else min(dp(150f), (bottom - top) / 3.4f)
+        maxScroll = max(0f, rows * rowH - (bottom - top))
+        scrollY = scrollY.coerceIn(0f, maxScroll)
         val cw = (w - 2 * m) / cols
-        cells = idx.mapIndexed { k, i ->
+        val hit = ArrayList<Pair<Int, RectF>>()
+        c.save(); c.clipRect(0f, top, w, bottom)
+        idx.forEachIndexed { k, i ->
             val item = ITEMS[i]
             // centre a short last row
             val inRow = min(cols, idx.size - (k / cols) * cols)
             val left = m + (cols - inRow) * cw / 2 + (k % cols) * cw
-            val r = RectF(left + dp(3f), top + (k / cols) * rowH + dp(3f), left + cw - dp(3f), top + (k / cols + 1) * rowH - dp(3f))
+            val r = RectF(left + dp(3f), top + (k / cols) * rowH + dp(3f) - scrollY, left + cw - dp(3f), top + (k / cols + 1) * rowH - dp(3f) - scrollY)
+            if (r.bottom < top || r.top > bottom) return@forEachIndexed
             val sel = i in selected
             fill.color = if (sel) Color.rgb(38, 110, 120) else Color.rgb(44, 60, 80)
             c.drawRoundRect(r, dp(12f), dp(12f), fill)
@@ -427,7 +445,17 @@ class GameView(ctx: Context) : View(ctx) {
             if (locked) {
                 fill.color = Color.argb(150, 30, 42, 58); c.drawRoundRect(r, dp(12f), dp(12f), fill)
             }
-            i to r
+            val visible = RectF(r)
+            if (visible.intersect(0f, top, w, bottom)) hit.add(i to visible)
+        }
+        c.restore()
+        cells = hit
+        if (maxScroll > 0f) {
+            val view = bottom - top
+            val barH = max(dp(24f), view * view / (rows * rowH))
+            val barY = top + (view - barH) * scrollY / maxScroll
+            fill.color = Color.argb(120, 160, 180, 200)
+            c.drawRoundRect(RectF(w - dp(6f), barY, w - dp(3f), barY + barH), dp(2f), dp(2f), fill)
         }
 
         if (locked) {

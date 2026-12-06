@@ -68,6 +68,14 @@ fun polygon(vararg xy: Float) = Field { x, y ->
     if (inside) -d else d
 }
 
+/** Ellipse. Never overestimates the distance to its edge, which the tracer relies on. */
+fun ellipse(cx: Float, cy: Float, rx: Float, ry: Float) = Field { x, y ->
+    (sqrt(((x - cx) / rx).let { it * it } + ((y - cy) / ry).let { it * it }) - 1f) * min(rx, ry)
+}
+
+/** Only where both fields are inside. */
+fun Field.and(o: Field) = Field { x, y -> max(at(x, y), o.at(x, y)) }
+
 fun union(vararg f: Field) = Field { x, y -> var d = 1e9f; for (q in f) d = min(d, q.at(x, y)); d }
 
 fun Field.minus(vararg cut: Field) = Field { x, y ->

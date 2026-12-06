@@ -15,6 +15,7 @@ import android.graphics.Shader
 import android.util.LruCache
 import java.util.Random
 import kotlin.math.abs
+import kotlin.math.PI
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.max
@@ -82,6 +83,31 @@ object Art {
         "Splattered egg" -> Look(false, 0.8f, 0.035f, 0.30f, 28f, 0.014f, 0.016f, k(0xFFB98A4A))
         "Hooked chilli" -> Look(true, 0.95f, 0f, 0.65f, 36f, 0f, 0.028f, k(0xFF86101A))
         "Forked carrot" -> Look(true, 0.95f, 0f, 0.20f, 18f, 0f, 0.028f, k(0xFFA84A0A))
+        "Donut" -> Look(true, 0.9f, 0f, 0.35f, 24f, 0f, 0.06f, k(0xFFB57A3A))
+        "Bagel" -> Look(true, 0.9f, 0f, 0.12f, 14f, 0f, 0.06f, k(0xFFB8803A))
+        "Pancake" -> Look(false, 0.8f, 0.05f, 0.22f, 18f, 0.09f, 0.09f, k(0xFFB5782A))
+        "Whole pizza" -> Look(false, 0.8f, 0.02f, 0.14f, 14f, 0.035f, 0.035f, k(0xFFB4742E))
+        "Tomato" -> Look(true, 0.9f, 0f, 0.55f, 30f, 0f, 0.05f, k(0xFF9E1C14))
+        "Lime" -> Look(true, 0.9f, 0f, 0.30f, 22f, 0f, 0.045f, k(0xFF4F7A10))
+        "Sushi roll" -> Look(false, 0.9f, 0.05f, 0.40f, 24f, 0.1f, 0.1f, k(0xFF121A16))
+        "Baguette" -> Look(true, 0.8f, 0f, 0.12f, 12f, 0f, 0.03f, k(0xFF8C5518))
+        "Cheese slice" -> Look(false, 0.8f, 0.015f, 0.35f, 26f, 0.02f, 0.02f, k(0xFFD18A12))
+        "Ravioli" -> Look(true, 0.55f, 0f, 0.12f, 12f, 0f, 0.05f, k(0xFFC9A55A))
+        "Mushroom" -> Look(true, 0.85f, 0f, 0.15f, 14f, 0f, 0.04f, k(0xFF7A5230))
+        "Avocado" -> Look(true, 0.9f, 0f, 0.30f, 22f, 0f, 0.05f, k(0xFF1F2E10))
+        "Bell pepper" -> Look(true, 0.9f, 0f, 0.60f, 32f, 0f, 0.05f, k(0xFF8A1210))
+        "Onion" -> Look(true, 0.9f, 0f, 0.30f, 20f, 0f, 0.05f, k(0xFF8E5A1A))
+        "Pineapple" -> Look(true, 0.8f, 0f, 0.10f, 12f, 0f, 0.04f, k(0xFF9A6410))
+        "Cupcake" -> Look(true, 0.8f, 0f, 0.20f, 16f, 0f, 0.05f, k(0xFFC9648A))
+        "Ice lolly" -> Look(false, 0.9f, 0.05f, 0.50f, 26f, 0.05f, 0.05f, k(0xFFB83A1C))
+        "Ice-cream cone" -> Look(true, 0.8f, 0f, 0.25f, 18f, 0f, 0.04f, k(0xFFB07A2C))
+        "Drumstick" -> Look(true, 0.95f, 0f, 0.35f, 22f, 0f, 0.04f, k(0xFF7A3E10))
+        "Croissant" -> Look(true, 0.95f, 0f, 0.30f, 20f, 0f, 0.04f, k(0xFFA9641E))
+        "Heart cookie" -> Look(false, 0.9f, 0.035f, 0.30f, 20f, 0.06f, 0.06f, k(0xFFB07A3A))
+        "Taco" -> Look(true, 0.6f, 0f, 0.15f, 14f, 0f, 0.04f, k(0xFFC08A2C))
+        "Fish" -> Look(true, 0.9f, 0f, 0.55f, 30f, 0f, 0.03f, k(0xFF3E5A78))
+        "Eggplant" -> Look(true, 0.95f, 0f, 0.70f, 36f, 0f, 0.05f, k(0xFF2A0F35))
+        "Garlic bulb" -> Look(true, 0.9f, 0f, 0.20f, 16f, 0f, 0.05f, k(0xFFC9BBA8))
         else -> Look(true, 0.95f, 0f, 0.60f, 30f, 0f, 0.032f, k(0xFF6E2A17))   // sausage
     }
 
@@ -99,6 +125,9 @@ object Art {
     private val cache = object : LruCache<String, Tex>(40 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Tex) = value.bytes
     }
+
+    /** Builds the thumbnail picture ahead of time (safe to call from a background thread). */
+    fun warm(placed: Placed) { texture(placed, false, THUMB_RES) }
 
     /** How far (in item units) the side edge hangs below the drawn outline. */
     fun depth(item: Item, interior: Boolean): Float = look(item).let { if (interior) it.cut else it.thick }
@@ -181,6 +210,22 @@ object Art {
             "Orange" -> {
                 p.leaf(0.01f, -0.47f, 0.15f, -0.53f, 0.045f)
                 p.oval(0f, -0.472f, 0.028f, 0.016f, k(0xFF5C7A22))
+            }
+            "Tomato" -> {
+                for (i in 0 until 5) {
+                    val a = Math.toRadians(i * 72.0 - 90.0)
+                    p.leaf(0f, -0.42f, (cos(a) * 0.16).toFloat(), -0.42f + (sin(a) * 0.1).toFloat(), 0.04f)
+                }
+                p.oval(0f, -0.425f, 0.025f, 0.018f, k(0xFF4A6B1E))
+            }
+            "Bell pepper" -> p.stem(0f, -0.48f, 0.01f, -0.55f, 0.04f, -0.6f, 0.05f)
+            "Eggplant" -> {
+                for (a in intArrayOf(-62, -24, 24, 62)) {
+                    val t = Math.toRadians(a.toDouble())
+                    p.leaf(0f, -0.49f, (sin(t) * 0.12).toFloat(), -0.49f + (0.08 - cos(t) * 0.04).toFloat(), 0.03f)
+                }
+                p.oval(0f, -0.5f, 0.09f, 0.03f, k(0xFF4E8A2E))
+                p.stem(0f, -0.5f, 0.0f, -0.55f, 0.03f, -0.6f, 0.045f)
             }
             "Strawberry" -> {
                 for (a in intArrayOf(-80, -45, -12, 22, 55, 82)) {
@@ -636,6 +681,31 @@ object Art {
         "Splattered egg" -> raw { splat() }
         "Hooked chilli" -> raw { chilliOut() }
         "Forked carrot" -> raw { forkedOut() }
+        "Donut" -> donutOut()
+        "Bagel" -> bagelOut()
+        "Pancake" -> pancakeOut()
+        "Whole pizza" -> wholePizza()
+        "Tomato" -> tomatoOut()
+        "Lime" -> limeOut()
+        "Sushi roll" -> sushi()
+        "Baguette" -> baguetteOut()
+        "Cheese slice" -> cheeseSlice()
+        "Ravioli" -> ravioliOut()
+        "Mushroom" -> raw { mushroomOut() }
+        "Avocado" -> avocadoOut()
+        "Bell pepper" -> pepperOut()
+        "Onion" -> onionOut()
+        "Pineapple" -> raw { pineappleOut() }
+        "Cupcake" -> raw { cupcake(false) }
+        "Ice lolly" -> raw { popsicle() }
+        "Ice-cream cone" -> raw { coneOut() }
+        "Drumstick" -> raw { drumstickOut() }
+        "Croissant" -> raw { croissantOut() }
+        "Heart cookie" -> heartCookie()
+        "Taco" -> raw { taco() }
+        "Fish" -> raw { fishOut() }
+        "Eggplant" -> eggplantOut()
+        "Garlic bulb" -> garlicOut()
         else -> base(item.skin)
     }
 
@@ -670,6 +740,31 @@ object Art {
         "Splattered egg" -> raw { splat() }       // flat: the same face before and after
         "Hooked chilli" -> raw { chilliIn() }
         "Forked carrot" -> raw { forkedIn() }
+        "Donut" -> donutIn()
+        "Bagel" -> bagelIn()
+        "Pancake" -> pancakeIn()
+        "Whole pizza" -> wholePizza()
+        "Tomato" -> tomatoIn()
+        "Lime" -> citrusIn(k(0xFF6F9F1C), k(0xFFEAF3C8), k(0xFFB6D95A), k(0xFFD9EC9A), 0.462f, 0.39f)
+        "Sushi roll" -> sushi()
+        "Baguette" -> baguetteIn()
+        "Cheese slice" -> cheeseSlice()
+        "Ravioli" -> ravioliIn()
+        "Mushroom" -> raw { mushroomIn() }
+        "Avocado" -> avocadoIn()
+        "Bell pepper" -> pepperIn()
+        "Onion" -> onionIn()
+        "Pineapple" -> raw { pineappleIn() }
+        "Cupcake" -> raw { cupcake(true) }
+        "Ice lolly" -> raw { popsicle() }
+        "Ice-cream cone" -> raw { coneIn() }
+        "Drumstick" -> raw { drumstickIn() }
+        "Croissant" -> raw { croissantIn() }
+        "Heart cookie" -> heartCookie()
+        "Taco" -> raw { taco() }
+        "Fish" -> raw { fishIn() }
+        "Eggplant" -> eggplantIn()
+        "Garlic bulb" -> garlicIn()
         else -> base(item.flesh)
     }
 
@@ -1496,5 +1591,586 @@ object Art {
         }
         line(0f, -0.82f, 0.01f, -0.36f, 0.14f, al(220, k(0xFFFFB54A)), 0.04f)
         wholeRim(0.012f, k(0xFFDB5C05))
+    }
+
+    // ---------- more easy items (unit coordinates) ----------
+
+    private fun Pen.wavyDisc(r: Float, wave: Float, n: Int, color: Int, blur: Float = 0f) {
+        val path = Path()
+        for (i in 0..96) {
+            val a = i * 2 * PI / 96
+            val rr = r + wave * sin(n * a).toFloat()
+            val x = (rr * cos(a)).toFloat(); val y = (rr * sin(a)).toFloat()
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        path.close(); path(path, color, blur)
+    }
+
+    private fun Pen.donutOut() {
+        radial(0f, 0f, 0.55f, k(0xFFE3AE68), k(0xFFD9A05B), k(0xFFB97E3A))
+        wavyDisc(0.405f, 0.028f, 9, k(0xFFF29CBC), 0.006f)
+        oval(-0.13f, -0.17f, 0.2f, 0.1f, al(150, k(0xFFFFC6DA)), -35f, 0.06f)
+        val cols = intArrayOf(k(0xFFFFFFFF), k(0xFF4FC3F7), k(0xFFFFEB3B), k(0xFF81C784), k(0xFFFF7043))
+        sunflower(30, 0.37f) { u, v, i ->
+            if (sqrt(u * u + v * v) > 0.25f) oval(u, v, 0.028f, 0.009f, cols[i % 5], i * 47f, 0.001f)
+        }
+    }
+
+    private fun Pen.donutIn() {
+        radial(0f, 0f, 0.5f, k(0xFFF6DDA8), k(0xFFEBC37E), k(0xFFD9A05B))
+        sunflower(60, 0.42f) { u, v, i -> oval(u, v, 0.012f + (i % 3) * 0.005f, 0.008f, al(120, k(0xFFC98E45)), i * 31f, 0.003f) }
+        rim(0.045f, al(220, k(0xFFD9A05B)), 0.012f)
+        rim(0.02f, k(0xFFB97E3A))
+    }
+
+    private fun Pen.bagelOut() {
+        radial(0f, 0f, 0.55f, k(0xFFE3B36E), k(0xFFD8A25A), k(0xFFB57A38))
+        oval(0.12f, 0.12f, 0.2f, 0.12f, al(110, k(0xFFA86A28)), 30f, 0.06f)
+        sunflower(90, 0.47f) { u, v, i ->
+            if (sqrt(u * u + v * v) > 0.17f) {
+                oval(u + 0.003f, v + 0.004f, 0.016f, 0.0085f, al(90, k(0xFF7A4A18)), i * 53f, 0.002f)
+                oval(u, v, 0.015f, 0.0075f, k(0xFFFBF1D8), i * 53f)
+            }
+        }
+    }
+
+    private fun Pen.bagelIn() {
+        radial(0f, 0f, 0.5f, k(0xFFFFF3DC), k(0xFFFBEBCB), k(0xFFEBD0A0))
+        sunflower(50, 0.42f) { u, v, i -> oval(u, v, 0.012f + (i % 3) * 0.004f, 0.008f, al(110, k(0xFFD9B880)), i * 41f, 0.003f) }
+        rim(0.05f, al(220, k(0xFFD8A25A)), 0.012f)
+        rim(0.022f, k(0xFFB57A38))
+    }
+
+    private fun Pen.pancakeOut() {
+        radial(0f, 0f, 0.52f, k(0xFFE9B568), k(0xFFD9953A), k(0xFFB87420))
+        oval(0.05f, 0.05f, 0.3f, 0.26f, al(120, k(0xFFF2CF86)), 0f, 0.1f)
+        oval(-0.2f, 0.14f, 0.12f, 0.08f, al(110, k(0xFFA86A1C)), 25f, 0.05f)
+        ring(0f, 0f, 0.44f, 0.03f, al(110, k(0xFFF4D79A)), 0.01f)
+        oval(0.01f, 0.03f, 0.21f, 0.17f, al(130, k(0xFF9E5A12)), 0f, 0.05f)       // syrup around the butter
+        c.save(); c.rotate(-12f)
+        path(Path().apply { addRoundRect(RectF(-0.115f, -0.085f, 0.115f, 0.085f), 0.02f, 0.02f, Path.Direction.CW) }, k(0xFFFFE680))
+        path(Path().apply { addRoundRect(RectF(-0.115f, -0.085f, 0.115f, -0.03f), 0.02f, 0.02f, Path.Direction.CW) }, k(0xFFFFF3B0))
+        c.restore()
+    }
+
+    private fun Pen.pancakeIn() {
+        radial(0f, 0f, 0.5f, k(0xFFF9E6B0), k(0xFFF7E0A6), k(0xFFEBC27A))
+        sunflower(70, 0.42f) { u, v, i -> oval(u, v * 0.3f, 0.01f + (i % 4) * 0.004f, 0.006f, al(110, k(0xFFD9B070)), i * 29f, 0.002f) }
+        line(-0.5f, -0.07f, 0.5f, -0.07f, 0.01f, al(60, k(0xFFC99A50)), 0.005f)
+        rim(0.06f, al(230, k(0xFFD9953A)), 0.015f)
+        rim(0.025f, k(0xFFB87420))
+    }
+
+    private fun Pen.wholePizza() {
+        base(k(0xFFC63A1E))
+        oval(0f, 0f, 0.43f, 0.43f, k(0xFFFFC94A), 0f, 0.006f)
+        oval(-0.1f, -0.15f, 0.2f, 0.12f, al(190, k(0xFFFFE08A)), 20f, 0.04f)
+        oval(0.14f, 0.1f, 0.16f, 0.1f, al(160, k(0xFFE8962A)), -20f, 0.03f)
+        oval(-0.14f, 0.22f, 0.14f, 0.09f, al(190, k(0xFFFFE08A)), 10f, 0.03f)
+        val pep = arrayOf(
+            floatArrayOf(-0.2f, -0.22f, 0.07f), floatArrayOf(0.12f, -0.28f, 0.065f), floatArrayOf(0.28f, -0.04f, 0.07f),
+            floatArrayOf(-0.3f, 0.06f, 0.065f), floatArrayOf(-0.02f, 0.0f, 0.075f), floatArrayOf(0.16f, 0.26f, 0.065f),
+            floatArrayOf(-0.16f, 0.29f, 0.06f), floatArrayOf(0.3f, 0.2f, 0.05f),
+        )
+        for (q in pep) {
+            val (u, v, r) = Triple(q[0], q[1], q[2])
+            oval(u + 0.006f, v + 0.01f, r, r, al(110, k(0xFF7A2A00)), 0f, 0.008f)
+            oval(u, v, r, r, k(0xFF8F1A12))
+            oval(u, v, r * 0.82f, r * 0.82f, k(0xFFC0331F), 0f, 0.006f)
+            oval(u - r * 0.3f, v - r * 0.35f, r * 0.3f, r * 0.2f, al(150, k(0xFFF07A52)), -35f, 0.008f)
+        }
+        leaf(0.0f, -0.1f, 0.1f, -0.05f, 0.04f); leaf(0.2f, 0.12f, 0.28f, 0.17f, 0.035f)
+        leaf(-0.28f, -0.1f, -0.2f, -0.06f, 0.035f); leaf(0.05f, 0.2f, 0.0f, 0.28f, 0.035f)
+        ring(0f, 0f, 0.465f, 0.075f, k(0xFFD58F3C))
+        ring(0f, 0f, 0.448f, 0.035f, k(0xFFE9AE57), 0.01f)
+        ring(0f, 0f, 0.425f, 0.01f, al(140, k(0xFF7A3E0A)), 0.004f)
+    }
+
+    private fun Pen.tomatoOut() {
+        radial(-0.15f, -0.2f, 0.7f, k(0xFFF0553E), k(0xFFD9301E), k(0xFF9E1710))
+        oval(0.2f, 0.12f, 0.22f, 0.16f, al(110, k(0xFF8A1008)), 20f, 0.08f)
+        oval(-0.2f, -0.16f, 0.1f, 0.055f, al(150, k(0xFFFFB4A0)), -35f, 0.04f)
+    }
+
+    private fun Pen.tomatoIn() {
+        base(k(0xFFD2301E))
+        oval(0f, 0f, 0.46f, 0.395f, k(0xFFE5483B), 0f, 0.004f)
+        for (i in 0 until 4) {
+            val a = Math.toRadians(i * 90.0 + 45.0)
+            val u = (cos(a) * 0.19).toFloat(); val v = (sin(a) * 0.16).toFloat()
+            oval(u, v, 0.13f, 0.1f, k(0xFFF58A5C), Math.toDegrees(a).toFloat(), 0.01f)
+            for (j in 0 until 6) {
+                oval(u + (j % 3 - 1) * 0.05f * cos(a).toFloat() + 0.03f * sin(a).toFloat() * (j / 3 - 0.5f),
+                    v + (j % 3 - 1) * 0.04f * sin(a).toFloat(), 0.016f, 0.011f, k(0xFFFFF0B0), j * 40f)
+            }
+        }
+        for (i in 0 until 4) {
+            val a = Math.toRadians(i * 90.0)
+            line(0f, 0f, (cos(a) * 0.43).toFloat(), (sin(a) * 0.37).toFloat(), 0.03f, k(0xFFF4A08E), 0.006f)
+        }
+        oval(0f, 0f, 0.07f, 0.06f, k(0xFFF8C8B8), 0f, 0.01f)
+        rim(0.02f, al(220, k(0xFFD2301E)), 0.005f)
+    }
+
+    private fun Pen.limeOut() {
+        radial(-0.12f, -0.1f, 0.7f, k(0xFFB4D84A), k(0xFF8DBB2A), k(0xFF5F8F12))
+        sunflower(130, 0.5f) { u, v, _ -> oval(u, v * 0.8f, 0.005f, 0.005f, al(55, k(0xFF3E6208)), 0f, 0.003f) }
+        oval(0.5f, 0f, 0.05f, 0.04f, al(190, k(0xFF4F7A10)), 0f, 0.02f)
+    }
+
+    private fun Pen.citrusIn(rind: Int, pith: Int, flesh: Int, sac: Int, rx: Float, ry: Float) {
+        base(rind)
+        oval(0f, 0f, rx, ry, pith, 0f, 0.006f)
+        val fl = Path().apply { addOval(RectF(-rx + 0.03f, -ry + 0.03f, rx - 0.03f, ry - 0.03f), Path.Direction.CW) }
+        c.save(); c.clipPath(fl)
+        path(fl, flesh)
+        for (i in 0 until 9) {
+            val a = i * 2 * Math.PI / 9 + 0.3
+            line(0f, 0f, (cos(a) * rx * 1.3).toFloat(), (sin(a) * ry * 1.3).toFloat(), 0.014f, pith, 0.002f)
+            val mid = a + Math.PI / 9
+            for (j in -1..1) {
+                line((cos(mid) * rx * 0.2).toFloat(), (sin(mid) * ry * 0.2).toFloat(),
+                    (cos(mid + j * 0.14) * rx * 0.74).toFloat(), (sin(mid + j * 0.14) * ry * 0.74).toFloat(), 0.014f, al(130, sac), 0.004f)
+            }
+        }
+        c.restore()
+        oval(0f, 0f, 0.045f, 0.04f, pith, 0f, 0.008f)
+    }
+
+    private fun Pen.sushi() {
+        base(k(0xFF1E2A22))
+        oval(0f, 0f, 0.43f, 0.43f, k(0xFFFAF7EF), 0f, 0.004f)
+        sunflower(110, 0.41f) { u, v, i -> oval(u, v, 0.017f, 0.009f, al(80, k(0xFFD2CCB8)), i * 37f, 0.002f) }
+        oval(0f, 0f, 0.2f, 0.2f, k(0xFFF2765A), 0f, 0.004f)
+        oval(-0.05f, -0.04f, 0.1f, 0.07f, al(170, k(0xFFFFB09A)), 20f, 0.015f)
+        line(-0.13f, -0.05f, 0.1f, 0.06f, 0.012f, al(190, k(0xFFFDEBE3)), 0.004f)
+        line(-0.1f, 0.06f, 0.12f, -0.07f, 0.01f, al(170, k(0xFFFDEBE3)), 0.004f)
+        oval(0.1f, 0.09f, 0.06f, 0.06f, k(0xFF7FAE4A), 0f, 0.003f)
+        oval(0.1f, 0.09f, 0.035f, 0.035f, k(0xFFD9ECB0), 0f, 0.004f)
+        ring(0f, 0f, 0.2f, 0.012f, al(120, k(0xFFBA4A38)), 0.004f)
+    }
+
+    private fun Pen.baguetteOut() {
+        linear(0f, -0.1f, 0f, 0.1f, k(0xFFE9AC55), k(0xFFD9923E), k(0xFFB8701F))
+        for (i in 0 until 5) {
+            val u = -0.34f + 0.17f * i
+            val slit = Path().apply { moveTo(u - 0.05f, 0.04f); quadTo(u, 0.0f, u + 0.05f, -0.045f) }
+            stroke(slit, 0.03f, al(220, k(0xFF6E3E0E)), 0.004f)
+            stroke(slit, 0.017f, k(0xFFF2D49A), 0.003f)
+        }
+        oval(-0.1f, -0.05f, 0.32f, 0.02f, al(120, k(0xFFF7D9A4)), 0f, 0.01f)
+        sunflower(60, 0.5f) { u, v, _ -> oval(u, v * 0.18f, 0.004f, 0.003f, al(110, k(0xFFFFF2D0)), 0f, 0.001f) }
+    }
+
+    private fun Pen.baguetteIn() {
+        base(k(0xFFFBEBC9))
+        sunflower(28, 0.44f) { u, v, i -> oval(u, v * 0.17f, 0.016f + (i % 3) * 0.009f, 0.007f + (i % 2) * 0.004f, al(120, k(0xFFD2A862)), 0f, 0.002f) }
+        rim(0.022f, al(220, k(0xFFE0A854)), 0.006f)
+        rim(0.011f, k(0xFFB8701F))
+    }
+
+    private fun Pen.cheeseSlice() {
+        linear(-0.5f, -0.5f, 0.5f, 0.5f, k(0xFFFFC94A), k(0xFFFFB92E), k(0xFFF59E0B))
+        oval(-0.2f, -0.26f, 0.5f, 0.07f, al(110, k(0xFFFFF0B8)), -35f, 0.04f)
+        line(-0.4f, 0.2f, 0.1f, 0.1f, 0.01f, al(45, k(0xFFB87000)), 0.006f)
+        line(-0.1f, -0.3f, 0.35f, -0.12f, 0.01f, al(40, k(0xFFB87000)), 0.006f)
+        line(0.1f, 0.38f, 0.42f, 0.3f, 0.01f, al(40, k(0xFFB87000)), 0.006f)
+        rim(0.025f, al(200, k(0xFFFFD86A)), 0.01f)
+    }
+
+    private fun Pen.ravioliOut() {
+        base(k(0xFFF1D58F))
+        val bump = Path().apply { addRoundRect(RectF(-0.34f, -0.34f, 0.34f, 0.34f), 0.12f, 0.12f, Path.Direction.CW) }
+        path(bump, k(0xFFF8E3AA), 0.03f)
+        stroke(Path().apply { addRoundRect(RectF(-0.4f, -0.4f, 0.4f, 0.4f), 0.05f, 0.05f, Path.Direction.CW) }, 0.016f, al(110, k(0xFFC9A55A)), 0.003f)
+        for (j in 0 until 10) {
+            val t = -0.36f + 0.08f * j
+            line(t, -0.455f, t, -0.415f, 0.012f, al(100, k(0xFFB8924A)))
+            line(t, 0.455f, t, 0.415f, 0.012f, al(100, k(0xFFB8924A)))
+            line(-0.455f, t, -0.415f, t, 0.012f, al(100, k(0xFFB8924A)))
+            line(0.455f, t, 0.415f, t, 0.012f, al(100, k(0xFFB8924A)))
+        }
+    }
+
+    private fun Pen.ravioliIn() {
+        base(k(0xFFF1D58F))
+        val fillPath = Path().apply { addRoundRect(RectF(-0.34f, -0.34f, 0.34f, 0.34f), 0.1f, 0.1f, Path.Direction.CW) }
+        path(fillPath, k(0xFFB6CB82), 0.012f)
+        sunflower(26, 0.28f) { u, v, i -> oval(u, v, 0.03f, 0.022f, al(150, k(if (i % 2 == 0) 0xFFF7F4DC else 0xFF8FAE5A)), i * 51f, 0.01f) }
+        rim(0.035f, al(220, k(0xFFE3C070)), 0.01f)
+    }
+
+    // ---------- more medium items ----------
+
+    private fun Pen.avocadoOut() {
+        radial(-0.1f, 0.1f, 0.6f, k(0xFF5A7A2C), k(0xFF3E5A1E), k(0xFF1F2E10))
+        sunflower(110, 0.4f) { u, v, i -> oval(u, v + 0.08f, 0.012f, 0.009f, al(if (i % 2 == 0) 70 else 50, k(if (i % 2 == 0) 0xFF8AAA50 else 0xFF121C08)), i * 37f, 0.006f) }
+        oval(-0.14f, 0.1f, 0.05f, 0.15f, al(80, k(0xFFB8D880)), 12f, 0.04f)
+    }
+
+    private fun Pen.avocadoIn() {
+        radial(0f, 0.12f, 0.4f, k(0xFFF8F4B0), k(0xFFF2EE9A), k(0xFFD8DC70))
+        oval(0f, 0.18f, 0.145f, 0.14f, al(70, k(0xFF6A5A18)), 0f, 0.03f)
+        oval(0f, 0.17f, 0.135f, 0.13f, k(0xFF8A5A2E))
+        oval(-0.025f, 0.145f, 0.095f, 0.09f, k(0xFFA9763F), 0f, 0.015f)
+        oval(-0.05f, 0.12f, 0.03f, 0.02f, al(170, k(0xFFF0C890)), -30f, 0.008f)
+        rim(0.06f, al(230, k(0xFF9CBF48)), 0.02f)
+        rim(0.028f, k(0xFF3E5A1E))
+    }
+
+    private fun Pen.pepperOut() {
+        radial(-0.15f, -0.1f, 0.8f, k(0xFFF04A3E), k(0xFFD8261F), k(0xFFA81714))
+        for (x in floatArrayOf(-0.2f, 0.2f)) {
+            val groove = Path().apply { moveTo(x, -0.4f); quadTo(x * 1.6f, 0f, x * 0.9f, 0.42f) }
+            stroke(groove, 0.016f, al(120, k(0xFF7A0E0A)), 0.01f)
+        }
+        oval(-0.2f, -0.08f, 0.055f, 0.2f, al(130, Color.WHITE), 10f, 0.04f)
+        oval(0.18f, 0.2f, 0.1f, 0.14f, al(80, k(0xFF6A0A08)), 0f, 0.08f)
+    }
+
+    private fun Pen.pepperIn() {
+        radial(0f, 0.05f, 0.5f, k(0xFFFFF8E0), k(0xFFF8F1D8), k(0xFFE8DDB8))
+        line(0f, -0.34f, 0f, 0.3f, 0.035f, al(220, k(0xFFFFFFF4)), 0.012f)
+        line(-0.15f, -0.2f, -0.12f, 0.3f, 0.025f, al(180, k(0xFFFFFFF4)), 0.01f)
+        line(0.16f, -0.18f, 0.12f, 0.3f, 0.025f, al(180, k(0xFFFFFFF4)), 0.01f)
+        sunflower(22, 0.17f) { u, v, i -> seed(u, v - 0.17f, 0.016f, 0.026f, i * 40f, k(0xFFF7E8AA), k(0xFFFFFFFF)) }
+        rim(0.075f, al(230, k(0xFFE8503A)), 0.014f)
+        rim(0.045f, k(0xFFD8261F))
+        oval(0f, -0.44f, 0.06f, 0.04f, k(0xFF6B8A2E), 0f, 0.008f)
+    }
+
+    private fun Pen.onionOut() {
+        linear(0f, -0.5f, 0f, 0.5f, k(0xFFEAC070), k(0xFFD9993F), k(0xFFB87420))
+        for (i in -4..4) {
+            val strip = Path().apply { moveTo(i * 0.02f, -0.42f); cubicTo(i * 0.15f, -0.12f, i * 0.17f, 0.2f, i * 0.04f, 0.46f) }
+            stroke(strip, 0.007f, al(85, k(0xFF8A5A1A)), 0.004f)
+        }
+        oval(-0.12f, 0.06f, 0.05f, 0.2f, al(90, k(0xFFFFE0A0)), 8f, 0.05f)
+        oval(0f, -0.47f, 0.045f, 0.06f, al(210, k(0xFF8A6A2A)), 0f, 0.015f)
+    }
+
+    private fun Pen.onionIn() {
+        base(k(0xFFFBF4E1))
+        for (n in 1..7) {
+            val f = 1f - 0.12f * n
+            c.save(); c.scale(f, f)
+            stroke(outline, 0.016f / f, al(if (n % 2 == 0) 150 else 110, k(0xFFD9BE86)), 0.004f)
+            c.restore()
+        }
+        oval(0f, 0.1f, 0.035f, 0.1f, al(210, k(0xFFD6DD9A)), 0f, 0.01f)
+        rim(0.05f, al(220, k(0xFFF0DFA8)), 0.012f)
+        rim(0.022f, k(0xFFD9993F))
+    }
+
+    private fun Pen.pineappleOut() {
+        base(k(0xFF4F8F2A))
+        linear(0f, -1.0f, 0f, -0.2f, k(0xFF7CC043), k(0xFF4F8F2A), k(0xFF2E6B1C))
+        for (t in listOf(-0.38f to -0.72f, -0.2f to -0.92f, 0f to -1.0f, 0.2f to -0.92f, 0.38f to -0.72f)) {
+            line(0f, -0.2f, t.first, t.second, 0.012f, al(150, k(0xFFB8E080)), 0.004f)
+        }
+        val body = Path().apply { addOval(RectF(-0.42f, -0.26f, 0.42f, 0.86f), Path.Direction.CW) }
+        c.save(); c.clipPath(body)
+        radial(-0.15f, 0.1f, 0.9f, k(0xFFF0C040), k(0xFFE0A526), k(0xFFA9680C))
+        for (i in -8..8) {
+            line(-0.6f + 0.13f * i, -0.3f, 0.3f + 0.13f * i, 0.95f, 0.014f, al(140, k(0xFF7A4A0A)), 0.004f)
+            line(0.6f - 0.13f * i, -0.3f, -0.3f - 0.13f * i, 0.95f, 0.014f, al(140, k(0xFF7A4A0A)), 0.004f)
+        }
+        sunflower(70, 0.4f) { u, v, _ -> oval(u, v * 1.3f + 0.3f, 0.006f, 0.008f, al(110, k(0xFF5A3406)), 0f, 0.002f) }
+        c.restore()
+    }
+
+    private fun Pen.pineappleIn() {
+        base(k(0xFF4F8F2A))
+        linear(0f, -1.0f, 0f, -0.2f, k(0xFF9ED45A), k(0xFF5A9A30), k(0xFF2E6B1C))
+        for (t in listOf(-0.38f to -0.72f, 0f to -1.0f, 0.38f to -0.72f)) line(0f, -0.2f, t.first, t.second, 0.02f, al(150, k(0xFFD2F0A0)), 0.006f)
+        val body = Path().apply { addOval(RectF(-0.42f, -0.26f, 0.42f, 0.86f), Path.Direction.CW) }
+        c.save(); c.clipPath(body)
+        radial(0f, 0.3f, 0.6f, k(0xFFFFF0A0), k(0xFFFFE066), k(0xFFF2C73A))
+        oval(0f, 0.3f, 0.1f, 0.5f, al(230, k(0xFFFFF6C0)), 0f, 0.03f)
+        for (i in 0 until 16) {
+            val y = -0.15f + 0.07f * i
+            line(0.08f, y, 0.3f, y - 0.07f, 0.008f, al(110, k(0xFFE0B430)), 0.003f)
+            line(-0.08f, y, -0.3f, y - 0.07f, 0.008f, al(110, k(0xFFE0B430)), 0.003f)
+        }
+        c.restore()
+        stroke(body, 0.04f, k(0xFFB8791B), 0.004f)
+    }
+
+    private fun Pen.cupFrosting() {
+        val layers = arrayOf(
+            floatArrayOf(-0.02f, 0.52f, 0.2f), floatArrayOf(-0.2f, 0.42f, 0.2f),
+            floatArrayOf(-0.4f, 0.31f, 0.18f), floatArrayOf(-0.57f, 0.18f, 0.15f),
+        )
+        for ((i, q) in layers.withIndex()) {
+            oval(0f, q[0] + 0.02f, q[1], q[2], al(120, k(0xFFB86A88)), 0f, 0.02f)
+            oval(0f, q[0], q[1], q[2], k(if (i == 0) 0xFFF2D49A else 0xFFF8B6CC), 0f, 0.003f)
+            if (i > 0) oval(-0.06f, q[0] - 0.04f, q[1] * 0.7f, q[2] * 0.5f, al(190, k(0xFFFFE4EE)), -4f, 0.02f)
+        }
+        sunflower(14, 0.3f) { u, v, i -> oval(u, v * 0.9f - 0.3f, 0.022f, 0.008f, (intArrayOf(0xFFFFFFFF.toInt(), 0xFF4FC3F7.toInt(), 0xFFFFEB3B.toInt(), 0xFF81C784.toInt())[i % 4]), i * 53f) }
+        oval(0.01f, -0.75f, 0.1f, 0.1f, k(0xFFC4151C))
+        oval(-0.02f, -0.78f, 0.03f, 0.025f, al(200, k(0xFFFFB4B0)), -30f, 0.008f)
+        stem(0.01f, -0.84f, 0.04f, -0.9f, 0.08f, -0.92f, 0.012f)
+    }
+
+    private fun Pen.cupcake(inside: Boolean) {
+        base(k(0xFFFFFFFF))
+        val wrapper = Path().apply { moveTo(-0.46f, 0f); lineTo(0.46f, 0f); lineTo(0.34f, 0.58f); lineTo(-0.34f, 0.58f); close() }
+        oval(0f, -0.02f, 0.52f, 0.2f, k(0xFFF2D49A))
+        c.save(); c.clipPath(wrapper)
+        if (inside) {
+            base(k(0xFFF2D49A))
+            sunflower(36, 0.3f) { u, v, i -> oval(u, v * 0.9f + 0.28f, 0.014f, 0.01f, al(130, k(0xFFD2A862)), i * 41f, 0.003f) }
+            stroke(wrapper, 0.07f, k(0xFFE8648A), 0.004f)
+        } else {
+            linear(-0.4f, 0f, 0.4f, 0f, k(0xFFD9648A), k(0xFFF48FB1), k(0xFFD9648A))
+            for (i in -5..5) line(i * 0.085f, 0f, i * 0.065f, 0.58f, 0.012f, al(110, k(0xFFA83C60)), 0.004f)
+        }
+        c.restore()
+        line(-0.46f, 0f, 0.46f, 0f, 0.025f, al(150, k(0xFF7A2A44)), 0.01f)
+        cupFrosting()
+    }
+
+    private fun Pen.popsicle() {
+        base(k(0xFFE6C592))
+        c.save(); c.clipRect(-2f, -2f, 2f, 0.32f)
+        linear(0f, -0.82f, 0f, 0.32f, k(0xFFE8442A), k(0xFFFF8A3C), k(0xFFFFD04A))
+        oval(-0.17f, -0.3f, 0.05f, 0.34f, al(130, Color.WHITE), 0f, 0.03f)
+        oval(0.18f, -0.1f, 0.04f, 0.3f, al(60, k(0xFF8A1008)), 0f, 0.03f)
+        c.restore()
+        line(0f, 0.4f, 0f, 0.9f, 0.006f, al(90, k(0xFFA8824A)), 0.003f)
+        line(-0.04f, 0.45f, -0.04f, 0.85f, 0.004f, al(60, k(0xFFA8824A)), 0.003f)
+    }
+
+    private fun Pen.waferGrid() {
+        for (i in -8..8) {
+            line(-0.6f + 0.14f * i, -0.1f, 0.2f + 0.14f * i, 1.0f, 0.012f, al(150, k(0xFF8A5A1A)), 0.003f)
+            line(0.6f - 0.14f * i, -0.1f, -0.2f - 0.14f * i, 1.0f, 0.012f, al(150, k(0xFF8A5A1A)), 0.003f)
+        }
+    }
+
+    private fun Pen.scoopPath() = Path().apply {
+        addCircle(0f, -0.26f, 0.34f, Path.Direction.CW); addCircle(0f, -0.56f, 0.14f, Path.Direction.CW)
+        for (x in floatArrayOf(-0.3f, -0.1f, 0.1f, 0.3f)) addCircle(x, if (abs(x) > 0.2f) -0.03f else 0f, 0.11f, Path.Direction.CW)
+    }
+
+    private fun Pen.coneOut() {
+        base(k(0xFFE0A855))
+        linear(-0.3f, 0f, 0.3f, 0f, k(0xFFE8B868), k(0xFFE0A855), k(0xFFC48A34))
+        waferGrid()
+        val scoop = scoopPath()
+        c.save(); c.clipPath(scoop)
+        radial(-0.1f, -0.4f, 0.6f, k(0xFFFFC2D2), k(0xFFF5A3B8), k(0xFFD9708C))
+        oval(-0.14f, -0.38f, 0.08f, 0.14f, al(150, Color.WHITE), 20f, 0.04f)
+        sunflower(14, 0.3f) { u, v, i -> oval(u, v - 0.28f, 0.022f, 0.008f, (intArrayOf(0xFFFFFFFF.toInt(), 0xFF4FC3F7.toInt(), 0xFFFFEB3B.toInt(), 0xFF81C784.toInt())[i % 4]), i * 53f) }
+        c.restore()
+        stroke(scoop, 0.012f, al(90, k(0xFF9A3A58)), 0.005f)
+    }
+
+    private fun Pen.coneIn() {
+        base(k(0xFFE0A855))
+        val cone = Path().apply { moveTo(-0.32f, -0.05f); lineTo(0.32f, -0.05f); lineTo(0f, 0.95f); close() }
+        c.save(); c.clipPath(cone)
+        val inner = Path().apply { moveTo(-0.25f, -0.05f); lineTo(0.25f, -0.05f); lineTo(0f, 0.8f); close() }
+        path(inner, k(0xFFFAD0DC), 0.005f)
+        sunflower(20, 0.16f) { u, v, i -> oval(u, v + 0.22f, 0.014f, 0.01f, al(110, k(0xFFE8A0B8)), i * 31f, 0.003f) }
+        c.restore()
+        stroke(cone, 0.03f, k(0xFFC48A34), 0.004f)
+        val scoop = scoopPath()
+        path(scoop, k(0xFFF8B8C8), 0.004f)
+        sunflower(26, 0.3f) { u, v, i -> oval(u, v - 0.26f, 0.016f + (i % 3) * 0.006f, 0.011f, al(110, k(0xFFFFE4EE)), i * 47f, 0.004f) }
+        stroke(scoop, 0.014f, al(150, k(0xFFD9708C)), 0.004f)
+    }
+
+    private fun Pen.drumstickOut() {
+        radial(-0.35f, -0.45f, 0.9f, k(0xFFE0903E), k(0xFFC9782E), k(0xFF8F4A14))
+        oval(-0.3f, -0.1f, 0.15f, 0.1f, al(110, k(0xFF6A3208)), 20f, 0.05f)
+        oval(-0.1f, -0.52f, 0.12f, 0.08f, al(100, k(0xFF6A3208)), -10f, 0.05f)
+        oval(0.02f, 0.06f, 0.1f, 0.07f, al(100, k(0xFF6A3208)), 30f, 0.04f)
+        oval(-0.42f, -0.44f, 0.1f, 0.07f, al(90, k(0xFF6A3208)), 0f, 0.04f)
+        oval(-0.38f, -0.46f, 0.18f, 0.07f, al(150, k(0xFFFFE8C0)), -35f, 0.05f)
+        // the bone
+        stroke(curve(listOf(K(0.4f, 0.42f, 0f), K(0.66f, 0.68f, 0f))), 0.1f, k(0xFFF3EBDD), 0.002f)
+        oval(0.72f, 0.64f, 0.08f, 0.08f, k(0xFFF3EBDD)); oval(0.64f, 0.76f, 0.08f, 0.08f, k(0xFFF3EBDD))
+        oval(0.7f, 0.61f, 0.03f, 0.02f, al(200, Color.WHITE), 0f, 0.01f)
+        oval(0.5f, 0.55f, 0.03f, 0.1f, al(70, k(0xFFA8987A)), -45f, 0.02f)
+    }
+
+    private fun Pen.drumstickIn() {
+        base(k(0xFFF5E1C4))
+        sunflower(50, 0.4f) { u, v, i ->
+            line(u - 0.4f * 0.0f - 0.18f, v - 0.35f - 0.0f, u - 0.1f, v - 0.28f + 0.0f, 0.007f, al(80, k(0xFFD2B084)), 0.003f)
+        }
+        stroke(curve(listOf(K(-0.2f, -0.3f, 0f), K(0.4f, 0.42f, 0f), K(0.66f, 0.68f, 0f))), 0.1f, k(0xFFF3EBDD), 0.002f)
+        stroke(curve(listOf(K(-0.2f, -0.3f, 0f), K(0.4f, 0.42f, 0f), K(0.66f, 0.68f, 0f))), 0.03f, al(200, k(0xFFE0B8A0)), 0.01f)
+        oval(0.72f, 0.64f, 0.08f, 0.08f, k(0xFFF3EBDD)); oval(0.64f, 0.76f, 0.08f, 0.08f, k(0xFFF3EBDD))
+        wholeRim(0.03f, al(230, k(0xFFD9893C)), 0.01f)
+        wholeRim(0.012f, k(0xFF9A5A1C))
+    }
+
+    private fun Pen.croissantOut() {
+        radial(0f, -0.3f, 0.9f, k(0xFFEDB458), k(0xFFD8903A), k(0xFFB06A1E))
+        stroke(curve(Skeleton2.croissant.map { K(it.x, it.y - it.r * 0.4f, it.r) }), 0.04f, al(150, k(0xFFFFE6A0)), 0.02f)
+        bands(Skeleton2.croissant, 3, 0.022f, al(190, k(0xFF8A4A10)), 0.005f)
+        bands(Skeleton2.croissant.drop(1), 3, 0.01f, al(140, k(0xFFFFE6A0)), 0.004f)
+    }
+
+    private fun Pen.croissantIn() {
+        base(k(0xFFF3DDA8))
+        var f = 0.5f
+        while (f < 1.1f) {
+            stroke(curve(Skeleton2.croissant.map { K(it.x * f, 0.2f + (it.y - 0.2f) * f, it.r) }), 0.012f, al(150, k(0xFFD8A850)), 0.003f)
+            f += 0.075f
+        }
+        sunflower(24, 0.5f) { u, v, i -> oval(u, v * 0.5f - 0.2f, 0.012f, 0.008f, al(100, k(0xFFE8C870)), i * 37f, 0.003f) }
+        wholeRim(0.03f, al(230, k(0xFFE0A050)), 0.01f)
+        wholeRim(0.014f, k(0xFFB06A1E))
+    }
+
+    private fun Pen.heartCookie() {
+        base(k(0xFFD9A25E))
+        oval(0f, 0f, 0.5f, 0.45f, al(60, k(0xFF8A5A1A)), 0f, 0.08f)
+        c.save(); c.scale(0.84f, 0.84f)
+        path(outline, k(0xFFF8A9C2), 0.008f)
+        oval(-0.16f, -0.2f, 0.12f, 0.06f, al(150, Color.WHITE), -30f, 0.04f)
+        stroke(outline, 0.016f, k(0xFFFFFFFF), 0.002f)
+        c.restore()
+        sunflower(26, 0.3f) { u, v, i ->
+            oval(u, v - 0.04f, 0.025f, 0.008f, (intArrayOf(0xFFFFFFFF.toInt(), 0xFFB3E5FC.toInt(), 0xFFFFF59D.toInt(), 0xFFC5E1A5.toInt())[i % 4]), i * 59f, 0.001f)
+        }
+    }
+
+    private fun Pen.taco() {
+        base(k(0xFF8BC34A))
+        // the shell below, the fillings piled over its lip
+        c.save(); c.clipRect(-2f, 0.05f, 2f, 2f)
+        radial(0f, 0.1f, 0.7f, k(0xFFF3C968), k(0xFFE7B24A), k(0xFFB88022))
+        c.restore()
+        line(-0.6f, 0.06f, 0.6f, 0.06f, 0.045f, k(0xFFC98A2C), 0.01f)
+        sunflower(12, 0.5f) { u, v, i -> oval(u * 1.1f, 0.0f + v * 0.1f, 0.05f + (i % 3) * 0.01f, 0.03f, al(200, k(if (i % 2 == 0) 0xFFB5DD6E else 0xFF74A83C)), i * 23f, 0.01f) }
+        for (q in arrayOf(floatArrayOf(-0.35f, 0.0f), floatArrayOf(-0.1f, -0.04f), floatArrayOf(0.2f, -0.02f), floatArrayOf(0.4f, 0.01f), floatArrayOf(0.05f, 0.03f), floatArrayOf(-0.5f, 0.02f))) {
+            c.save(); c.rotate(q[0] * 60f, q[0], q[1])
+            path(Path().apply { addRect(q[0] - 0.035f, q[1] - 0.03f, q[0] + 0.035f, q[1] + 0.03f, Path.Direction.CW) }, k(0xFFD9301E))
+            c.restore()
+        }
+        for (i in 0 until 14) {
+            val u = -0.5f + i * 0.075f
+            line(u, -0.05f + (i % 3) * 0.03f, u + 0.05f, -0.03f + (i % 3) * 0.03f, 0.012f, k(0xFFFFC94A), 0.002f)
+        }
+        oval(-0.2f, 0.05f, 0.14f, 0.04f, al(190, k(0xFF7A4A2A)), 0f, 0.015f)
+        oval(0.3f, 0.06f, 0.12f, 0.035f, al(190, k(0xFF7A4A2A)), 0f, 0.015f)
+    }
+
+    private fun Pen.fishOut() {
+        linear(0f, -0.3f, 0f, 0.3f, k(0xFF3E6A8C), k(0xFF7FA6C4), k(0xFFDCE6EE), k(0xFFF3F6F9))
+        var row = 0
+        var y = -0.26f
+        while (y < 0.28f) {
+            var x = -0.62f + (row % 2) * 0.04f
+            while (x < 0.4f) {
+                stroke(Path().apply { moveTo(x, y - 0.03f); quadTo(x + 0.035f, y, x, y + 0.03f) }, 0.006f, al(70, Color.WHITE), 0.002f)
+                x += 0.08f
+            }
+            y += 0.055f; row++
+        }
+        // tail and fins
+        for (poly in listOf(
+            floatArrayOf(0.36f, 0f, 0.74f, -0.3f, 0.62f, 0f, 0.74f, 0.3f),
+            floatArrayOf(-0.2f, -0.24f, 0.0f, -0.46f, 0.22f, -0.22f),
+            floatArrayOf(-0.1f, 0.24f, 0.06f, 0.4f, 0.18f, 0.22f),
+        )) {
+            val path = Path().apply {
+                moveTo(poly[0], poly[1]); var i = 2; while (i < poly.size) { lineTo(poly[i], poly[i + 1]); i += 2 }; close()
+            }
+            c.save(); c.clipPath(path)
+            linear(0f, -0.45f, 0f, 0.4f, k(0xFF4F7BA0), k(0xFF8EB4D0))
+            for (j in 0 until 7) line(0.3f, 0f, 0.8f, -0.32f + j * 0.1f, 0.006f, al(120, k(0xFF2A4A66)), 0.002f)
+            c.restore()
+        }
+        stroke(Path().apply { moveTo(-0.3f, -0.2f); quadTo(-0.22f, 0f, -0.3f, 0.2f) }, 0.022f, al(140, k(0xFF2A4A66)), 0.006f)
+        line(-0.28f, 0.005f, 0.38f, 0.005f, 0.008f, al(90, k(0xFF2A4A66)), 0.004f)
+        oval(-0.46f, -0.04f, 0.05f, 0.05f, k(0xFFF8FAFC)); oval(-0.455f, -0.04f, 0.03f, 0.03f, k(0xFF14202C))
+        oval(-0.465f, -0.052f, 0.01f, 0.01f, Color.WHITE)
+        stroke(Path().apply { moveTo(-0.6f, 0.07f); quadTo(-0.56f, 0.09f, -0.52f, 0.07f) }, 0.01f, al(180, k(0xFF2A4A66)))
+    }
+
+    private fun Pen.fishIn() {
+        base(k(0xFFF29A7A))
+        oval(-0.1f, -0.02f, 0.45f, 0.12f, al(120, k(0xFFFFC0A4)), 0f, 0.05f)
+        for (i in 0 until 10) {
+            val u = -0.4f + i * 0.08f
+            stroke(Path().apply { moveTo(u, 0f); quadTo(u + 0.04f, -0.09f, u + 0.1f, -0.2f) }, 0.014f, al(110, k(0xFFD96A4E)), 0.004f)
+            stroke(Path().apply { moveTo(u, 0f); quadTo(u + 0.04f, 0.09f, u + 0.1f, 0.2f) }, 0.014f, al(110, k(0xFFD96A4E)), 0.004f)
+            line(u, 0f, u + 0.09f, -0.17f, 0.007f, al(220, k(0xFFFAEBDC)))
+            line(u, 0f, u + 0.09f, 0.17f, 0.007f, al(220, k(0xFFFAEBDC)))
+        }
+        line(-0.45f, 0f, 0.4f, 0f, 0.022f, k(0xFFFAEBDC), 0.003f)
+        wholeRim(0.022f, al(230, k(0xFFB8C8D6)), 0.006f)
+        wholeRim(0.01f, k(0xFF6C8AA6))
+    }
+
+    private fun Pen.eggplantOut() {
+        radial(-0.12f, 0.1f, 0.6f, k(0xFF6E3A80), k(0xFF4B1D59), k(0xFF2A0F35))
+        oval(-0.14f, 0.06f, 0.055f, 0.22f, al(160, Color.WHITE), 8f, 0.04f)
+        oval(-0.1f, -0.2f, 0.025f, 0.08f, al(130, Color.WHITE), 8f, 0.02f)
+        oval(0.16f, 0.2f, 0.1f, 0.16f, al(70, k(0xFF14061A)), 0f, 0.07f)
+    }
+
+    private fun Pen.eggplantIn() {
+        radial(0f, 0.15f, 0.45f, k(0xFFF5F0CC), k(0xFFEFEAC8), k(0xFFDDD6A0))
+        sunflower(50, 0.1f) { u, v, i -> oval(u, v * 1.5f + 0.2f, 0.008f, 0.0065f, al(230, k(0xFF6B4A1E)), i * 40f) }
+        for (i in 0 until 7) {
+            val x = -0.18f + i * 0.06f
+            stroke(Path().apply { moveTo(x * 0.3f, 0.12f); quadTo(x * 1.2f, -0.05f, x * 1.5f, -0.3f) }, 0.008f, al(70, k(0xFFB8B070)), 0.004f)
+        }
+        rim(0.045f, al(220, k(0xFFE6DE9A)), 0.012f)
+        rim(0.02f, k(0xFF2A0F35))
+    }
+
+    private fun Pen.garlicOut() {
+        radial(-0.1f, 0.05f, 0.6f, k(0xFFFFFCF4), k(0xFFF4EFE6), k(0xFFD8CCBA))
+        for (i in -5..5) {
+            val streak = Path().apply { moveTo(i * 0.015f, -0.28f); cubicTo(i * 0.12f, -0.1f, i * 0.14f, 0.15f, i * 0.05f, 0.45f) }
+            stroke(streak, 0.01f, al(130, k(0xFFB58AA8)), 0.005f)
+        }
+        for (x in floatArrayOf(-0.13f, 0.13f)) {
+            stroke(Path().apply { moveTo(x * 0.3f, -0.2f); cubicTo(x * 1.5f, 0f, x * 1.3f, 0.25f, x * 0.4f, 0.46f) }, 0.014f, al(70, k(0xFF8A7A6A)), 0.008f)
+        }
+        oval(0f, -0.44f, 0.03f, 0.08f, al(220, k(0xFFC9A878)), 0f, 0.008f)
+        oval(0f, 0.475f, 0.11f, 0.03f, al(230, k(0xFFA88A60)), 0f, 0.01f)
+    }
+
+    private fun Pen.garlicIn() {
+        base(k(0xFFF4EFE6))
+        for ((i, q) in arrayOf(floatArrayOf(-0.2f, -14f), floatArrayOf(0f, 0f), floatArrayOf(0.2f, 14f)).withIndex()) {
+            oval(q[0], 0.12f, 0.15f, 0.27f - (i % 2) * 0.02f, al(80, k(0xFF8A7A6A)), q[1], 0.015f)
+            oval(q[0], 0.11f, 0.14f, 0.26f - (i % 2) * 0.02f, k(0xFFFFF8E8), q[1], 0.004f)
+            oval(q[0] - 0.04f, 0.0f, 0.04f, 0.14f, al(160, Color.WHITE), q[1], 0.02f)
+        }
+        line(0f, -0.42f, 0f, -0.12f, 0.02f, al(150, k(0xFFD8CCB8)), 0.008f)
+        wholeRim(0.02f, al(230, k(0xFFD8CCB8)), 0.006f)
+    }
+
+    private fun Pen.mushroomOut() {
+        linear(-0.2f, 0f, 0.2f, 0f, k(0xFFE6D6BC), k(0xFFF7EEDC), k(0xFFE0CFB2))
+        for (x in floatArrayOf(-0.08f, 0.04f, 0.1f)) line(x, 0.1f, x * 1.1f, 0.58f, 0.01f, al(80, k(0xFFBBA37C)), 0.004f)
+        c.save(); c.clipRect(-2f, -2f, 2f, 0.04f)
+        radial(-0.15f, -0.35f, 0.9f, k(0xFFD7B083), k(0xFFC49A6C), k(0xFF8E6238))
+        oval(-0.2f, -0.32f, 0.3f, 0.1f, al(130, k(0xFFEBD2B0)), -15f, 0.06f)
+        sunflower(14, 0.5f) { u, v, i -> oval(u, v * 0.4f - 0.2f, 0.03f, 0.018f, al(70, k(0xFFF3E2C4)), i * 31f, 0.012f) }
+        c.restore()
+        for (i in -11..11) line(i * 0.05f, 0.015f, i * 0.05f, 0.05f, 0.012f, al(190, k(0xFF5A3A1E)), 0.002f)
+        oval(0f, 0.08f, 0.2f, 0.035f, al(120, k(0xFF5A3A1E)), 0f, 0.03f)
+    }
+
+    private fun Pen.mushroomIn() {
+        base(k(0xFFF8F1E3))
+        oval(0f, 0.0f, 0.5f, 0.07f, al(100, k(0xFFD7C4A2)), 0f, 0.03f)
+        for (i in -6..6) line(i * 0.015f + 0.0f, 0.12f, i * 0.012f, 0.6f, 0.008f, al(70, k(0xFFD2BF9A)), 0.004f)
+        for (i in -10..10) line(i * 0.055f, 0.02f, i * 0.055f, 0.055f, 0.012f, al(150, k(0xFF7A5A3C)), 0.002f)
+        c.save(); c.clipRect(-2f, -2f, 2f, 0.04f)
+        wholeRim(0.03f, al(230, k(0xFFD7B083)), 0.008f)
+        wholeRim(0.014f, k(0xFFA9794A))
+        c.restore()
+        wholeRim(0.01f, al(220, k(0xFFE0D2B8)), 0.004f)
     }
 }

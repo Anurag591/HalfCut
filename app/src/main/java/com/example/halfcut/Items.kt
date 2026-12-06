@@ -271,10 +271,102 @@ private fun forkedCarrot() = union(
     *Skeleton.forkedLegs.map { limb(it) }.toTypedArray(),
 )
 
+/** A circle of the given radius, for outlines and holes. */
+private fun disc(r: Double, n: Int = 72): List<P> = (0 until n).map {
+    val th = it * 2 * PI / n
+    P((r * cos(th)).toFloat(), (r * sin(th)).toFloat())
+}
+
+/** A square with a crimped (scalloped) edge, like pasta cut with a stamp. */
+private fun crimpedSquare(amp: Double = 0.04, bumps: Int = 5, steps: Int = 60): List<P> {
+    val pts = ArrayList<P>()
+    for (side in 0 until 4) {
+        for (i in 0 until steps) {
+            val s = -1.0 + 2.0 * i / steps
+            val out = 1.0 + amp * cos(bumps * PI * s)
+            val (x, y) = when (side) { 0 -> s to -out; 1 -> out to s; 2 -> -s to out; else -> -out to -s }
+            pts.add(P(x.toFloat(), y.toFloat()))
+        }
+    }
+    return pts
+}
+
+private fun heart(): List<P> = (0 until 100).map {
+    val t = it * 2 * PI / 100
+    P((16 * sin(t).pow(3)).toFloat(), (-(13 * cos(t) - 5 * cos(2 * t) - 2 * cos(3 * t) - cos(4 * t))).toFloat())
+}
+
+// ---------- more traced outlines (designed in roughly -1..1 coordinates) ----------
+
+object Skeleton2 {
+    /** The croissant's crescent: centre line and thickness. */
+    val croissant: List<K> = (0..30).map {
+        val t = it / 30f
+        val a = Math.toRadians(192.0 + 156.0 * t)
+        K((0.62 * cos(a)).toFloat(), (0.2 + 0.62 * sin(a)).toFloat(), 0.035f + 0.2f * sin(PI * t).toFloat().pow(0.7f))
+    }
+}
+
+private fun mushroom() = union(
+    ellipse(0f, -0.1f, 0.62f, 0.46f).and(Field { _, y -> y - 0.04f }),
+    limb(K(0f, 0.0f, 0.17f), K(0.02f, 0.4f, 0.15f), K(0f, 0.62f, 0.2f)),
+)
+
+private fun pineapple() = union(
+    ellipse(0f, 0.3f, 0.42f, 0.56f),
+    limb(K(0f, -0.2f, 0.1f), K(-0.38f, -0.72f, 0.012f)), limb(K(0f, -0.2f, 0.1f), K(-0.2f, -0.92f, 0.012f)),
+    limb(K(0f, -0.2f, 0.1f), K(0f, -1.0f, 0.012f)), limb(K(0f, -0.2f, 0.1f), K(0.2f, -0.92f, 0.012f)),
+    limb(K(0f, -0.2f, 0.1f), K(0.38f, -0.72f, 0.012f)), limb(K(0f, -0.2f, 0.12f), K(-0.14f, -0.7f, 0.05f)),
+    limb(K(0f, -0.2f, 0.12f), K(0.14f, -0.7f, 0.05f)),
+)
+
+private fun cupcake() = union(
+    polygon(-0.46f, 0.0f, 0.46f, 0.0f, 0.34f, 0.58f, -0.34f, 0.58f),
+    ellipse(0f, -0.02f, 0.52f, 0.2f),
+    ellipse(0f, -0.2f, 0.42f, 0.2f), ellipse(0f, -0.4f, 0.31f, 0.18f), ellipse(0f, -0.57f, 0.18f, 0.15f),
+    circle(0f, -0.75f, 0.1f),
+)
+
+private fun lolly() = union(
+    limb(K(0f, -0.5f, 0.32f), K(0f, 0.24f, 0.32f)).and(Field { _, y -> y - 0.32f }),
+    limb(K(0f, 0.3f, 0.09f), K(0f, 0.85f, 0.09f)),
+)
+
+private fun iceCreamCone() = union(
+    polygon(-0.32f, -0.05f, 0.32f, -0.05f, 0.0f, 0.95f),
+    circle(0f, -0.26f, 0.34f), circle(0f, -0.56f, 0.14f),
+    circle(-0.3f, -0.03f, 0.11f), circle(-0.1f, 0.0f, 0.11f), circle(0.1f, 0.0f, 0.11f), circle(0.3f, -0.03f, 0.11f),
+)
+
+private fun drumstick() = union(
+    circle(-0.22f, -0.3f, 0.36f),
+    limb(K(-0.22f, -0.3f, 0.36f), K(0.12f, 0.12f, 0.22f), K(0.38f, 0.4f, 0.08f)),
+    limb(K(0.38f, 0.4f, 0.06f), K(0.66f, 0.68f, 0.05f)),
+    circle(0.72f, 0.64f, 0.075f), circle(0.64f, 0.76f, 0.075f),
+)
+
+private fun croissant() = limb(Skeleton2.croissant)
+
+private fun taco() = union(
+    ellipse(0f, 0f, 0.62f, 0.5f).and(Field { _, y -> -y }),
+    circle(-0.45f, -0.03f, 0.12f), circle(-0.28f, -0.08f, 0.13f), circle(-0.1f, -0.1f, 0.13f),
+    circle(0.1f, -0.1f, 0.13f), circle(0.28f, -0.08f, 0.13f), circle(0.45f, -0.03f, 0.12f),
+)
+
+private fun fish() = union(
+    ellipse(-0.1f, 0f, 0.52f, 0.27f),
+    polygon(0.36f, 0f, 0.74f, -0.3f, 0.62f, 0f, 0.74f, 0.3f),
+    polygon(-0.2f, -0.24f, 0.0f, -0.46f, 0.22f, -0.22f),
+    polygon(-0.1f, 0.24f, 0.06f, 0.4f, 0.18f, 0.22f),
+)
+
 private fun c(v: Long) = v.toInt()
 
 private fun simple(name: String, d: Difficulty, grams: Float, flesh: Long, skin: Long, shape: List<P>) =
     Item(name, d, grams, c(flesh), c(skin)) { listOf(shape) }
+
+private fun medium(name: String, grams: Float, flesh: Long, skin: Long, shape: () -> Field) =
+    Item(name, Difficulty.MEDIUM, grams, c(flesh), c(skin)) { trace(shape()) }
 
 private fun extreme(name: String, grams: Float, flesh: Long, skin: Long, shape: () -> Field) =
     Item(name, Difficulty.HARD, grams, c(flesh), c(skin)) { trace(shape()) }
@@ -298,6 +390,17 @@ val ITEMS: List<Item> by lazy {
             profile(horizontal = true) { v -> 0.12 * (1 - (2 * v - 1).pow(4)).pow(0.4) }),
         simple("Butter", easy, 250f, 0xFFFFE680, 0xFFE8C23A, roundRect(1.0, 0.56, 0.07)),
         simple("Macaron", easy, 20f, 0xFFF6A5B8, 0xFFE06C8A, roundRect(1.0, 0.62, 0.52)),
+        Item("Donut", easy, 70f, c(0xFFF3D7A0), c(0xFFD9A05B)) { listOf(disc(1.0), disc(0.36)) },
+        Item("Bagel", easy, 105f, c(0xFFFBEBCB), c(0xFFD8A25A)) { listOf(disc(1.0), disc(0.28)) },
+        simple("Pancake", easy, 85f, 0xFFF6DDA0, 0xFFD9953A, polar(n = 96) { th -> 1 + 0.012 * cos(5 * th) }),
+        simple("Whole pizza", easy, 380f, 0xFFFFC94A, 0xFFD58F3C, polar(n = 96) { th -> 1 + 0.01 * cos(11 * th) }),
+        simple("Tomato", easy, 120f, 0xFFE5483B, 0xFFD2301E, polar(n = 96, sy = 0.86) { th -> 1 + 0.012 * cos(6 * th) }),
+        simple("Lime", easy, 65f, 0xFFD4E8A0, 0xFF6F9F1C, polar(n = 96, sy = 0.84) { 1.0 }),
+        simple("Sushi roll", easy, 40f, 0xFFFAF7EF, 0xFF1E2A22, polar(n = 96) { th -> 1 + 0.012 * cos(4 * th) }),
+        simple("Baguette", easy, 250f, 0xFFFBEBC9, 0xFFD9923E,
+            profile(horizontal = true) { v -> 0.09 * sqrt(1 - (2 * v - 1).pow(4)) }),
+        simple("Cheese slice", easy, 20f, 0xFFFFB92E, 0xFFF59E0B, roundRect(1.0, 1.0, 0.07)),
+        simple("Ravioli", easy, 30f, 0xFFB6CB82, 0xFFF1D58F, crimpedSquare()),
 
         // ---------- medium ----------
         simple("Apple", medium, 182f, 0xFFF6E7B0, 0xFFD32F2F,
@@ -317,6 +420,26 @@ val ITEMS: List<Item> by lazy {
             profile(horizontal = true) { v -> (0.1 * (1 - v).pow(0.8) + 0.004) * min(1.0, sqrt(v * 15)) }),
         simple("Bread loaf", medium, 450f, 0xFFFFE0B2, 0xFFA1662F, loaf()),
         simple("Cheese wedge", medium, 90f, 0xFFFFD54F, 0xFFF9A825, poly(-1f, 0.5f, 1f, 0.5f, 1f, -0.5f)),
+        medium("Mushroom", 40f, 0xFFF8F1E3, 0xFFC49A6C, ::mushroom),
+        simple("Avocado", medium, 200f, 0xFFF2EE9A, 0xFF3E5A1E,
+            profile { v -> 0.5 * sin(PI * v).pow(0.6) * (0.5 + 0.5 * v) }),
+        simple("Bell pepper", medium, 170f, 0xFFF8F1D8, 0xFFD8261F,
+            profile { v -> 0.46 * sin(PI * v).pow(0.4) * (1 + 0.018 * cos(6 * PI * v)) }),
+        simple("Onion", medium, 150f, 0xFFFBF4E1, 0xFFD9993F,
+            profile { v -> if (v < 0.22) 0.02 + 0.18 * (v / 0.22).pow(1.6) else { val u = (v - 0.22) / 0.78; 0.2 * (1 - u) + 0.34 * sqrt(sin(PI * u)) } }),
+        medium("Pineapple", 900f, 0xFFFFE066, 0xFFE0A526, ::pineapple),
+        medium("Cupcake", 90f, 0xFFF2D49A, 0xFFE87AA0, ::cupcake),
+        medium("Ice lolly", 70f, 0xFFFF8A3C, 0xFFE8442A, ::lolly),
+        medium("Ice-cream cone", 120f, 0xFFFAD0DC, 0xFFE0A855, ::iceCreamCone),
+        medium("Drumstick", 130f, 0xFFF5E1C4, 0xFFC9782E, ::drumstick),
+        medium("Croissant", 60f, 0xFFF3DDA8, 0xFFD8903A, ::croissant),
+        simple("Heart cookie", medium, 30f, 0xFFD9A25E, 0xFFF8A9C2, heart()),
+        medium("Taco", 150f, 0xFFB8D55A, 0xFFE7B24A, ::taco),
+        medium("Fish", 400f, 0xFFF29A7A, 0xFF5A7FA0, ::fish),
+        simple("Eggplant", medium, 300f, 0xFFEFEAC8, 0xFF4B1D59,
+            profile { v -> if (v < 0.3) 0.07 + 0.05 * (v / 0.3) else { val u = (v - 0.3) / 0.7; 0.12 * (1 - u) + 0.3 * sqrt(sin(PI * u.pow(0.85))) } }),
+        simple("Garlic bulb", medium, 50f, 0xFFF4EFE6, 0xFFE6DCD0,
+            profile { v -> if (v < 0.26) 0.015 + 0.1 * (v / 0.26).pow(1.4) else { val u = (v - 0.26) / 0.74; 0.1 * (1 - u) + 0.36 * sqrt(sin(PI * u)) } }),
 
         // ---------- hard ----------
         extreme("Ginger root", 90f, 0xFFF3DC8C, 0xFFC9A46A, ::ginger),
