@@ -108,6 +108,16 @@ object Art {
         "Fish" -> Look(true, 0.9f, 0f, 0.55f, 30f, 0f, 0.03f, k(0xFF3E5A78))
         "Eggplant" -> Look(true, 0.95f, 0f, 0.70f, 36f, 0f, 0.05f, k(0xFF2A0F35))
         "Garlic bulb" -> Look(true, 0.9f, 0f, 0.20f, 16f, 0f, 0.05f, k(0xFFC9BBA8))
+        "Cherries" -> Look(true, 0.9f, 0f, 0.70f, 34f, 0f, 0.03f, k(0xFF7A0A18))
+        "Grape bunch" -> Look(true, 0.9f, 0f, 0.60f, 30f, 0f, 0.03f, k(0xFF2E1240))
+        "Seahorse" -> Look(true, 0.95f, 0f, 0.35f, 22f, 0f, 0.03f, k(0xFFB87420))
+        "Snail" -> Look(true, 0.9f, 0f, 0.40f, 24f, 0f, 0.035f, k(0xFF8A4A12))
+        "Shrimp" -> Look(true, 0.95f, 0f, 0.45f, 26f, 0f, 0.03f, k(0xFFB8321C))
+        "Broccoli" -> Look(true, 0.8f, 0f, 0.10f, 10f, 0f, 0.04f, k(0xFF2E6B22))
+        "Honeycomb" -> Look(false, 0.8f, 0.02f, 0.50f, 26f, 0.07f, 0.07f, k(0xFFC27A00))
+        "Broken chocolate" -> Look(false, 0.9f, 0.02f, 0.30f, 18f, 0.06f, 0.06f, k(0xFF3B2013))
+        "Wishbone" -> Look(true, 0.95f, 0f, 0.50f, 28f, 0f, 0.03f, k(0xFFB8A888))
+        "Banana bunch" -> Look(true, 0.95f, 0f, 0.30f, 20f, 0f, 0.03f, k(0xFFC99A12))
         else -> Look(true, 0.95f, 0f, 0.60f, 30f, 0f, 0.032f, k(0xFF6E2A17))   // sausage
     }
 
@@ -706,6 +716,16 @@ object Art {
         "Fish" -> raw { fishOut() }
         "Eggplant" -> eggplantOut()
         "Garlic bulb" -> garlicOut()
+        "Cherries" -> raw { cherries(false) }
+        "Grape bunch" -> raw { grapes(false) }
+        "Seahorse" -> raw { seahorseOut() }
+        "Snail" -> raw { snail(false) }
+        "Shrimp" -> raw { shrimpOut() }
+        "Broccoli" -> raw { broccoli(false) }
+        "Honeycomb" -> raw { honeycomb() }
+        "Broken chocolate" -> raw { brokenChocOut() }
+        "Wishbone" -> raw { wishbone(false) }
+        "Banana bunch" -> raw { bananaBunchOut() }
         else -> base(item.skin)
     }
 
@@ -765,6 +785,16 @@ object Art {
         "Fish" -> raw { fishIn() }
         "Eggplant" -> eggplantIn()
         "Garlic bulb" -> garlicIn()
+        "Cherries" -> raw { cherries(true) }
+        "Grape bunch" -> raw { grapes(true) }
+        "Seahorse" -> raw { seahorseIn() }
+        "Snail" -> raw { snail(true) }
+        "Shrimp" -> raw { shrimpIn() }
+        "Broccoli" -> raw { broccoli(true) }
+        "Honeycomb" -> raw { honeycomb() }
+        "Broken chocolate" -> raw { brokenChocIn() }
+        "Wishbone" -> raw { wishbone(true) }
+        "Banana bunch" -> raw { bananaBunchIn() }
         else -> base(item.flesh)
     }
 
@@ -2172,5 +2202,236 @@ object Art {
         wholeRim(0.014f, k(0xFFA9794A))
         c.restore()
         wholeRim(0.01f, al(220, k(0xFFE0D2B8)), 0.004f)
+    }
+
+    // ---------- the second batch of extreme items (design coordinates) ----------
+
+    private fun offsetKnots(k: List<K>, f: Float): List<K> = k.mapIndexed { i, q ->
+        val a = k[max(0, i - 1)]; val b = k[min(k.size - 1, i + 1)]
+        val dx = b.x - a.x; val dy = b.y - a.y
+        val len = max(0.0001f, sqrt(dx * dx + dy * dy))
+        K(q.x - dy / len * q.r * f, q.y + dx / len * q.r * f, q.r)
+    }
+
+    private fun hexPath(cx: Float, cy: Float, r: Float) = Path().apply {
+        for (i in 0 until 6) {
+            val a = Math.toRadians(90.0 + 60.0 * i)
+            val x = (cx + r * cos(a)).toFloat(); val y = (cy + r * sin(a)).toFloat()
+            if (i == 0) moveTo(x, y) else lineTo(x, y)
+        }
+        close()
+    }
+
+    private fun Pen.inCircle(cx: Float, cy: Float, r: Float, block: () -> Unit) {
+        c.save(); c.clipPath(Path().apply { addCircle(cx, cy, r, Path.Direction.CW) }); block(); c.restore()
+    }
+
+    private fun Pen.cherries(inside: Boolean) {
+        base(k(0xFF6B8A2E))
+        for (st in Skeleton3.cherryStems) {
+            stroke(curve(st), 0.036f, k(if (inside) 0xFF8A6A3A else 0xFF5A7A26))
+            stroke(curve(offsetKnots(st, -0.4f)), 0.012f, al(150, k(0xFFC8E08A)), 0.003f)
+        }
+        stroke(curve(Skeleton3.cherryTop), 0.04f, k(0xFF5A7A26))
+        leaf(0.1f, -0.78f, 0.62f, -0.8f, 0.1f)
+        for (ch in Skeleton3.cherries) {
+            inCircle(ch.x, ch.y, ch.r) {
+                if (inside) {
+                    radial(ch.x, ch.y, ch.r, k(0xFFF07080), k(0xFFD0283C), k(0xFFA01428))
+                    oval(ch.x, ch.y, ch.r * 0.36f, ch.r * 0.44f, al(110, k(0xFF5A0A12)), 0f, 0.02f)
+                    oval(ch.x, ch.y, ch.r * 0.32f, ch.r * 0.4f, k(0xFFE3C79A), 0f, 0.004f)
+                    oval(ch.x - ch.r * 0.08f, ch.y - ch.r * 0.1f, ch.r * 0.16f, ch.r * 0.22f, al(170, k(0xFFF7E6C2)), 0f, 0.012f)
+                } else {
+                    radial(ch.x - ch.r * 0.3f, ch.y - ch.r * 0.35f, ch.r * 1.5f, k(0xFFF0505C), k(0xFFC0182A), k(0xFF7A0A18))
+                    oval(ch.x - ch.r * 0.35f, ch.y - ch.r * 0.4f, ch.r * 0.26f, ch.r * 0.15f, al(220, Color.WHITE), -30f, 0.02f)
+                    oval(ch.x, ch.y - ch.r * 0.9f, 0.05f, 0.03f, al(190, k(0xFF4A0810)), 0f, 0.015f)
+                }
+            }
+            ring(ch.x, ch.y, ch.r - 0.01f, 0.026f, al(if (inside) 220 else 90, k(if (inside) 0xFF7A0A18 else 0xFF3A0408)), 0.006f)
+        }
+    }
+
+    private fun Pen.grapes(inside: Boolean) {
+        base(k(0xFF6B5A2E))
+        stroke(curve(Skeleton3.grapeStem), 0.045f, k(0xFF6A5A2A))
+        for (g in Skeleton3.grapes.sortedBy { it.y }) {
+            inCircle(g.x, g.y, g.r) {
+                if (inside) {
+                    radial(g.x, g.y, g.r, k(0xFFF0F2B8), k(0xFFD2DC8C), k(0xFFA8B864))
+                    for (sd in intArrayOf(-1, 1)) seed(g.x + sd * g.r * 0.2f, g.y, g.r * 0.1f, g.r * 0.2f, sd * 20f, k(0xFF5A3A14), k(0xFFA8783C))
+                } else {
+                    radial(g.x - g.r * 0.3f, g.y - g.r * 0.35f, g.r * 1.5f, k(0xFF8A4FA8), k(0xFF5A2A6E), k(0xFF2E1240))
+                    oval(g.x, g.y + g.r * 0.1f, g.r * 0.9f, g.r * 0.8f, al(40, k(0xFFE6D8F0)), 0f, 0.03f)
+                    oval(g.x - g.r * 0.35f, g.y - g.r * 0.4f, g.r * 0.22f, g.r * 0.13f, al(210, Color.WHITE), -30f, 0.012f)
+                }
+            }
+            ring(g.x, g.y, g.r - 0.008f, 0.022f, al(if (inside) 230 else 120, k(0xFF2E1240)), 0.005f)
+        }
+    }
+
+    private fun Pen.seahorseOut() {
+        radial(-0.05f, -0.2f, 1.0f, k(0xFFF3C060), k(0xFFE8A53A), k(0xFFB87420))
+        for (i in 0 until Skeleton3.seahorse.size step 3) {
+            val q = Skeleton3.seahorse[i]
+            oval(q.x + q.r * 0.25f, q.y, q.r * 0.12f, q.r * 0.12f, al(130, k(0xFF8A4A10)), 0f, 0.004f)
+        }
+        bands(Skeleton3.seahorse, 3, 0.022f, al(180, k(0xFF8A4A10)), 0.005f)
+        stroke(curve(offsetKnots(Skeleton3.seahorse, -0.45f)), 0.025f, al(150, k(0xFFFFE6A0)), 0.012f)
+        for (j in 0 until 7) line(0.28f, -0.34f + 0.08f * j, 0.4f + 0.02f * (j % 2), -0.3f + 0.08f * j, 0.008f, al(160, k(0xFF8A4A10)), 0.002f)
+        oval(-0.2f, -0.82f, 0.04f, 0.04f, k(0xFF14100C)); oval(-0.212f, -0.835f, 0.012f, 0.012f, Color.WHITE)
+        oval(-0.56f, -0.77f, 0.012f, 0.012f, al(200, k(0xFF5A2A08)))
+        for (a in intArrayOf(-30, 10, 50)) line(-0.1f, -0.98f, -0.1f + a * 0.002f, -1.06f, 0.012f, k(0xFFD98A2A), 0.002f)
+    }
+
+    private fun Pen.seahorseIn() {
+        base(k(0xFFF7E7C4))
+        bands(Skeleton3.seahorse, 3, 0.018f, al(170, k(0xFFD9A84A)), 0.004f)
+        stroke(curve(Skeleton3.seahorse), 0.024f, k(0xFFE8C48A), 0.006f)
+        stroke(curve(Skeleton3.seahorse), 0.008f, al(200, k(0xFFB8843A)), 0.002f)
+        wholeRim(0.03f, al(230, k(0xFFE8A53A)), 0.008f)
+    }
+
+    private fun spiral(n: Float, r: Float, steps: Int = 140): Path {
+        val sh = Skeleton3.snailShell
+        return Path().apply {
+            for (i in 0..steps) {
+                val th = i / steps.toFloat() * n * 2 * PI.toFloat()
+                val rr = r * i / steps.toFloat()
+                val x = sh.x + rr * cos(th); val y = sh.y + rr * sin(th)
+                if (i == 0) moveTo(x, y) else lineTo(x, y)
+            }
+        }
+    }
+
+    private fun Pen.snail(inside: Boolean) {
+        val sh = Skeleton3.snailShell
+        linear(0f, 0.4f, 0f, 0.8f, k(if (inside) 0xFFF1E6C8 else 0xFFD8C4A0), k(if (inside) 0xFFE8D9B4 else 0xFFC4A87C), k(0xFFB09468))
+        if (!inside) sunflower(60, 0.6f) { u, v, i -> oval(-0.25f + u * 1.4f, 0.6f + v * 0.1f, 0.01f, 0.007f, al(80, k(0xFF8A7048)), i * 40f, 0.002f) }
+        for (e in listOf(P(-0.9f, -0.23f), P(-0.66f, -0.21f))) { oval(e.x, e.y, 0.04f, 0.04f, k(0xFF14100C)); oval(e.x - 0.01f, e.y - 0.012f, 0.012f, 0.012f, Color.WHITE) }
+        inCircle(sh.x, sh.y, sh.r) {
+            if (inside) {
+                base(k(0xFFF8EED6))
+                stroke(spiral(2.6f, sh.r * 0.92f), 0.05f, al(240, k(0xFFC9752A)), 0.004f)
+                stroke(spiral(2.6f, sh.r * 0.92f), 0.018f, al(220, k(0xFFE8A858)), 0.003f)
+                oval(sh.x, sh.y, 0.05f, 0.05f, k(0xFF8A4A12), 0f, 0.008f)
+            } else {
+                radial(sh.x - 0.1f, sh.y - 0.2f, 0.8f, k(0xFFE8A04E), k(0xFFC9752A), k(0xFF8A4A12))
+                stroke(spiral(2.6f, sh.r * 0.92f), 0.05f, al(200, k(0xFF7A3E0C)), 0.006f)
+                stroke(spiral(2.6f, sh.r * 0.92f).also { it.offset(-0.012f, -0.012f) }, 0.014f, al(170, k(0xFFF6C27A)), 0.004f)
+                oval(sh.x - 0.2f, sh.y - 0.3f, 0.13f, 0.06f, al(130, k(0xFFFFE8B8)), -35f, 0.04f)
+            }
+        }
+        ring(sh.x, sh.y, sh.r - 0.01f, 0.03f, al(if (inside) 240 else 140, k(0xFF8A4A12)), 0.006f)
+    }
+
+    private fun Pen.shrimpOut() {
+        linear(-0.5f, -0.5f, 0.5f, 0.6f, k(0xFFFFB09A), k(0xFFF08A6A), k(0xFFE0603C))
+        bands(Skeleton3.shrimp, 2, 0.022f, al(190, k(0xFFB8321C)), 0.005f)
+        stroke(curve(offsetKnots(Skeleton3.shrimp, -0.5f)), 0.025f, al(140, k(0xFFFFD0C0)), 0.012f)
+        for (t in Skeleton3.shrimpTail) for (j in -2..2) line(t[0].x, t[0].y, t[1].x + j * 0.04f, t[1].y, 0.008f, al(150, k(0xFFB8321C)), 0.002f)
+        val head = Skeleton3.shrimp[0]
+        oval(head.x - 0.04f, head.y - 0.06f, 0.04f, 0.04f, k(0xFF14100C)); oval(head.x - 0.052f, head.y - 0.075f, 0.012f, 0.012f, Color.WHITE)
+        stroke(curve(listOf(K(head.x, head.y, 0f), K(-0.72f, -0.34f, 0f))), 0.02f, k(0xFFE0603C))
+    }
+
+    private fun Pen.shrimpIn() {
+        base(k(0xFFFBE9E0))
+        bands(Skeleton3.shrimp, 2, 0.026f, al(170, k(0xFFF07A5A)), 0.006f)
+        stroke(curve(Skeleton3.shrimp), 0.02f, al(150, k(0xFFE8B8A4)), 0.008f)
+        wholeRim(0.025f, al(230, k(0xFFF08A6A)), 0.007f)
+    }
+
+    private fun Pen.broccoli(inside: Boolean) {
+        base(k(if (inside) 0xFFE3F0C4 else 0xFF9CCB6A))
+        for (i in -3..3) line(-0.05f + i * 0.04f, 0.9f, -0.05f + i * 0.045f, 0.12f, 0.008f, al(100, k(0xFF5A8A32)), 0.004f)
+        c.save(); c.clipRect(-2f, -2f, 2f, 0.14f)
+        if (inside) base(k(0xFFEEF6D2)) else radial(0f, -0.4f, 0.9f, k(0xFF5FAE45), k(0xFF3E8A2E), k(0xFF245A1A))
+        val greens = intArrayOf(0xFF6BBE50.toInt(), 0xFF3E8A2E.toInt(), 0xFF2E6B22.toInt(), 0xFF8AD060.toInt())
+        sunflower(240, 0.82f) { u, v, i ->
+            val x = u * 1.05f; val y = v * 0.75f - 0.35f
+            if (inside) oval(x, y, 0.016f + (i % 3) * 0.006f, 0.014f, al(150, k(0xFFB8D88A)), 0f, 0.004f)
+            else {
+                oval(x + 0.004f, y + 0.006f, 0.032f, 0.03f, al(90, k(0xFF14400E)), 0f, 0.006f)
+                oval(x, y, 0.03f + (i % 3) * 0.006f, 0.028f, greens[i % 4], 0f, 0.003f)
+            }
+        }
+        c.restore()
+        if (inside) {
+            c.save(); c.clipRect(-2f, -2f, 2f, 0.14f); wholeRim(0.03f, al(240, k(0xFF4F9A3A)), 0.008f); c.restore()
+            wholeRim(0.012f, al(220, k(0xFFB8D88A)), 0.004f)
+        }
+    }
+
+    private fun Pen.honeycomb() {
+        linear(-0.9f, -0.6f, 0.9f, 0.7f, k(0xFFFBD24A), k(0xFFF2B824), k(0xFFD98A00))
+        oval(-0.3f, -0.4f, 0.45f, 0.07f, al(160, k(0xFFFFEFB0)), -15f, 0.05f)
+        for (h in Skeleton3.honeyHoles) {
+            stroke(hexPath(h.x, h.y, h.r * 1.32f), 0.034f, al(230, k(0xFFE09A00)), 0.008f)
+            stroke(hexPath(h.x, h.y, h.r * 1.3f), 0.016f, al(240, k(0xFFFFE680)), 0.004f)
+        }
+        sunflower(30, 0.7f) { u, v, i -> oval(u * 1.2f, v * 0.8f, 0.01f + (i % 3) * 0.004f, 0.01f, al(120, k(0xFFFFF0C0)), 0f, 0.004f) }
+        wholeRim(0.03f, al(220, k(0xFFE09A00)), 0.01f)
+    }
+
+    private fun Pen.brokenChocOut() {
+        linear(-0.6f, -0.9f, 0.6f, 0.9f, k(0xFF7A4527), k(0xFF65381F), k(0xFF522C18))
+        for (i in -3..3) {
+            val x = 0.0f + i * 0.3f
+            line(x, -1.0f, x, 1.0f, 0.014f, al(170, k(0xFF20100A)), 0.003f)
+            line(x + 0.007f, -1.0f, x + 0.007f, 1.0f, 0.006f, al(70, k(0xFFFFDCC8)), 0.002f)
+        }
+        for (j in -4..4) {
+            val y = j * 0.3f + 0.15f
+            line(-1.0f, y, 1.0f, y, 0.014f, al(170, k(0xFF20100A)), 0.003f)
+            line(-1.0f, y + 0.007f, 1.0f, y + 0.007f, 0.006f, al(70, k(0xFFFFDCC8)), 0.002f)
+        }
+        wholeRim(0.02f, al(190, k(0xFFA9774F)), 0.006f)
+    }
+
+    private fun Pen.brokenChocIn() {
+        linear(0f, -0.9f, 0f, 0.9f, k(0xFF5D4037), k(0xFF47281C))
+        sunflower(28, 0.6f) { u, v, i -> oval(u * 0.9f, v * 1.3f, 0.03f, 0.011f, al(60, k(0xFFA06A45)), i * 41f, 0.01f) }
+        wholeRim(0.025f, k(0xFF6E3D22), 0.004f)
+    }
+
+    private fun Pen.wishbone(inside: Boolean) {
+        radial(-0.2f, -0.2f, 1.2f, k(0xFFFFFAF0), k(0xFFF3EADA), k(0xFFD2C4A6))
+        if (inside) {
+            stroke(curve(Skeleton3.wishLeft), 0.022f, al(220, k(0xFFD9B79A)), 0.006f)
+            stroke(curve(Skeleton3.wishRight), 0.022f, al(220, k(0xFFD9B79A)), 0.006f)
+            wholeRim(0.018f, al(230, k(0xFFD8C8A8)), 0.005f)
+        } else {
+            stroke(curve(offsetKnots(Skeleton3.wishLeft, -0.4f)), 0.016f, al(200, Color.WHITE), 0.006f)
+            stroke(curve(offsetKnots(Skeleton3.wishRight, -0.4f)), 0.016f, al(200, Color.WHITE), 0.006f)
+            for (i in 0 until 5) line(0.36f + i * 0.012f, -0.08f - i * 0.025f, 0.42f + i * 0.01f, -0.16f - i * 0.02f, 0.008f, al(150, k(0xFF8A6A3A)), 0.002f)
+            oval(0f, 0.85f, 0.07f, 0.04f, al(80, k(0xFF8A6A3A)), 0f, 0.02f)
+        }
+    }
+
+    private fun Pen.bananaBunchOut() {
+        base(k(0xFFFFD21F))
+        for (b in Skeleton3.bananas) {
+            stroke(curve(offsetKnots(b, -0.5f)), 0.05f, al(150, k(0xFFFFE45A)), 0.015f)
+            stroke(curve(offsetKnots(b, 0.55f)), 0.06f, al(130, k(0xFFD99A0A)), 0.02f)
+            stroke(curve(b), 0.008f, al(110, k(0xFFB98400)), 0.003f)
+            stroke(curve(offsetKnots(b, 0.3f)), 0.006f, al(90, k(0xFFB98400)), 0.003f)
+            val tip = b.last()
+            oval(tip.x, tip.y, 0.05f, 0.045f, k(0xFF4A2C0E), 0f, 0.015f)
+            oval(b[2].x, b[2].y, 0.1f, 0.1f, al(120, k(0xFF9AAE1E)), 0f, 0.05f)
+        }
+        oval(0f, -0.74f, 0.13f, 0.12f, k(0xFF7A8A2E), 0f, 0.02f)
+        stroke(curve(listOf(K(0f, -0.72f, 0f), K(0.05f, -0.95f, 0f))), 0.09f, k(0xFF6A5A2A), 0.006f)
+        oval(0.05f, -0.97f, 0.05f, 0.03f, k(0xFF3A2C10))
+    }
+
+    private fun Pen.bananaBunchIn() {
+        base(k(0xFFF8E6B8))
+        for (b in Skeleton3.bananas) {
+            stroke(curve(b), 0.05f, al(150, k(0xFFFFF4D2)), 0.015f)
+            stroke(curve(b), 0.008f, al(110, k(0xFFC9A648)), 0.003f)
+            for (i in 3 until b.size - 2 step 4) oval(b[i].x, b[i].y, 0.007f, 0.007f, al(190, k(0xFF6E4A14)))
+        }
+        wholeRim(0.03f, al(220, k(0xFFFFF8DC)), 0.008f)
+        wholeRim(0.016f, k(0xFFF6C61C))
     }
 }

@@ -307,6 +307,156 @@ object Skeleton2 {
     }
 }
 
+/** Geometry shared between the extreme outlines and their artwork (design coordinates, y down). */
+object Skeleton3 {
+    val cherries = listOf(K(-0.55f, 0.45f, 0.28f), K(0.05f, 0.62f, 0.22f), K(0.6f, 0.35f, 0.25f))
+    val cherryStems: List<List<K>> = listOf(
+        smooth(listOf(K(-0.55f, 0.18f, 0.03f), K(-0.44f, -0.2f, 0.028f), K(-0.16f, -0.55f, 0.03f), K(0.02f, -0.66f, 0.035f))),
+        smooth(listOf(K(0.05f, 0.42f, 0.03f), K(0.07f, 0.0f, 0.028f), K(0.04f, -0.4f, 0.03f), K(0.02f, -0.66f, 0.035f))),
+        smooth(listOf(K(0.6f, 0.1f, 0.03f), K(0.5f, -0.2f, 0.028f), K(0.28f, -0.5f, 0.03f), K(0.02f, -0.66f, 0.035f))),
+    )
+    val cherryTop = listOf(K(0.02f, -0.66f, 0.04f), K(0.1f, -0.8f, 0.035f), K(0.2f, -0.95f, 0.03f))
+
+    /** A bunch of grapes, a little irregular and leaning. */
+    val grapes: List<K> = run {
+        val rnd = java.util.Random(11)
+        val rows = listOf(
+            -0.6f to listOf(-0.2f, 0.06f), -0.38f to listOf(-0.36f, -0.1f, 0.15f, 0.38f),
+            -0.16f to listOf(-0.52f, -0.26f, 0.0f, 0.26f, 0.5f), 0.06f to listOf(-0.42f, -0.16f, 0.1f),
+            0.28f to listOf(-0.26f, 0.0f), 0.5f to listOf(0.08f), 0.68f to listOf(0.22f),
+        )
+        rows.flatMap { (y, xs) -> xs.map { x -> K(x + y * 0.3f + (rnd.nextFloat() - 0.5f) * 0.04f, y + (rnd.nextFloat() - 0.5f) * 0.04f, 0.15f + rnd.nextFloat() * 0.04f) } }
+    }
+    val grapeStem = listOf(K(0f, -0.72f, 0.04f), K(0.1f, -0.92f, 0.035f), K(0.34f, -1.0f, 0.03f), K(0.44f, -0.9f, 0.022f))
+
+    val seahorse: List<K> = smooth(listOf(
+        K(-0.18f, -0.8f, 0.17f), K(-0.05f, -0.56f, 0.16f), K(0.1f, -0.25f, 0.25f), K(0.1f, 0.1f, 0.22f),
+        K(-0.02f, 0.4f, 0.13f), K(-0.26f, 0.58f, 0.095f), K(-0.2f, 0.78f, 0.075f), K(0.02f, 0.84f, 0.06f),
+        K(0.14f, 0.7f, 0.045f), K(0.07f, 0.6f, 0.03f),
+    ), 6)
+
+    val snailShell = K(0.2f, 0.08f, 0.5f)
+    val snailBody: List<List<K>> = listOf(
+        listOf(K(-0.9f, 0.55f, 0.07f), K(-0.55f, 0.62f, 0.12f), K(0.15f, 0.68f, 0.15f), K(0.9f, 0.7f, 0.03f)),
+        listOf(K(-0.55f, 0.62f, 0.12f), K(-0.75f, 0.35f, 0.1f), K(-0.8f, 0.1f, 0.085f)),
+        listOf(K(-0.8f, 0.1f, 0.04f), K(-0.9f, -0.2f, 0.025f)),
+        listOf(K(-0.74f, 0.1f, 0.04f), K(-0.66f, -0.18f, 0.025f)),
+    )
+
+    /** The shrimp's curled back, head first, plus its tail fan, feelers and legs. */
+    val shrimp: List<K> = (0..22).map {
+        val t = it / 22f
+        val a = Math.toRadians(-150.0 + 215.0 * t)
+        val rad = 0.42 + 0.3 * t * t                    // the curl opens up towards the tail
+        K((rad * cos(a)).toFloat(), (rad * sin(a)).toFloat(), 0.1f + 0.075f * sin(PI * (t * 0.9)).toFloat())
+    }
+    val shrimpTail: List<List<K>> = listOf(
+        listOf(shrimp.last(), K(shrimp.last().x - 0.2f, shrimp.last().y + 0.34f, 0.03f)),
+        listOf(shrimp.last(), K(shrimp.last().x - 0.04f, shrimp.last().y + 0.4f, 0.03f)),
+        listOf(shrimp.last(), K(shrimp.last().x + 0.14f, shrimp.last().y + 0.33f, 0.03f)),
+    )
+    val shrimpFeelers: List<List<K>> = listOf(
+        smooth(listOf(K(shrimp[0].x - 0.02f, shrimp[0].y - 0.05f, 0.02f), K(-0.62f, -0.52f, 0.014f), K(-0.92f, -0.66f, 0.01f))),
+        smooth(listOf(K(shrimp[0].x - 0.04f, shrimp[0].y - 0.02f, 0.02f), K(-0.7f, -0.3f, 0.012f), K(-0.98f, -0.14f, 0.01f))),
+    )
+
+    /** The broccoli's crown clouds. */
+    val broccoli = listOf(
+        K(-0.45f, -0.3f, 0.38f), K(0.02f, -0.52f, 0.25f), K(-0.78f, 0.0f, 0.2f),
+        K(0.36f, -0.2f, 0.15f), K(-0.2f, -0.05f, 0.28f), K(-0.3f, -0.66f, 0.2f),
+    )
+
+    val honeyHoles = listOf(
+        K(-0.5f, -0.12f, 0.2f), K(-0.05f, -0.2f, 0.17f), K(0.38f, -0.1f, 0.22f),
+        K(-0.3f, 0.3f, 0.17f), K(0.15f, 0.28f, 0.2f), K(0.55f, 0.3f, 0.13f),
+    )
+
+    val wishLeft: List<K> = smooth(listOf(
+        K(0f, 0.8f, 0.1f), K(-0.05f, 0.45f, 0.07f), K(-0.3f, 0.1f, 0.065f), K(-0.58f, -0.3f, 0.07f), K(-0.75f, -0.72f, 0.09f),
+    ), 8)
+    val wishRight: List<K> = smooth(listOf(
+        K(0f, 0.8f, 0.1f), K(0.05f, 0.45f, 0.07f), K(0.25f, 0.15f, 0.065f), K(0.38f, -0.1f, 0.065f),
+    ), 8)
+
+    val bananas: List<List<K>> = listOf(
+        smooth(listOf(K(0f, -0.7f, 0.07f), K(-0.15f, -0.3f, 0.13f), K(-0.3f, 0.15f, 0.15f), K(-0.42f, 0.55f, 0.12f), K(-0.5f, 0.82f, 0.04f)), 8),
+        smooth(listOf(K(0f, -0.7f, 0.07f), K(0.02f, -0.3f, 0.12f), K(0.08f, 0.2f, 0.14f), K(0.2f, 0.6f, 0.11f), K(0.3f, 0.86f, 0.04f)), 8),
+        smooth(listOf(K(0f, -0.7f, 0.07f), K(0.2f, -0.4f, 0.12f), K(0.5f, -0.1f, 0.14f), K(0.78f, 0.15f, 0.11f), K(1.0f, 0.4f, 0.04f)), 8),
+    )
+}
+
+private fun hexagon(cx: Float, cy: Float, r: Float): Field = polygon(*FloatArray(12) {
+    val a = Math.toRadians(90.0 + 60.0 * (it / 2)); (if (it % 2 == 0) cx + r * cos(a) else cy + r * sin(a)).toFloat()
+})
+
+private fun cherriesShape() = union(
+    *Skeleton3.cherries.map { circle(it.x, it.y, it.r) }.toTypedArray(),
+    *Skeleton3.cherryStems.map { limb(it) }.toTypedArray(),
+    limb(Skeleton3.cherryTop), limb(K(0.1f, -0.78f, 0.01f), K(0.34f, -0.86f, 0.1f), K(0.62f, -0.8f, 0.012f)),
+)
+
+private fun grapesShape() = union(
+    *Skeleton3.grapes.map { circle(it.x, it.y, it.r) }.toTypedArray(), limb(Skeleton3.grapeStem),
+)
+
+private fun seahorseShape() = union(
+    limb(Skeleton3.seahorse),
+    limb(K(-0.22f, -0.82f, 0.075f), K(-0.58f, -0.77f, 0.045f)),
+    limb(K(0.3f, -0.35f, 0.07f), K(0.36f, -0.05f, 0.1f), K(0.3f, 0.2f, 0.07f)),
+    circle(-0.1f, -0.98f, 0.05f), circle(-0.24f, -0.96f, 0.04f),
+)
+
+private fun snailShape() = union(
+    circle(Skeleton3.snailShell.x, Skeleton3.snailShell.y, Skeleton3.snailShell.r),
+    *Skeleton3.snailBody.map { limb(it) }.toTypedArray(),
+    circle(-0.9f, -0.23f, 0.04f), circle(-0.66f, -0.21f, 0.04f),
+)
+
+private fun shrimpShape() = union(
+    limb(Skeleton3.shrimp), limb(K(Skeleton3.shrimp[0].x, Skeleton3.shrimp[0].y, 0.07f), K(-0.72f, -0.34f, 0.01f)),
+    *Skeleton3.shrimpTail.map { limb(it) }.toTypedArray(),
+    *Skeleton3.shrimpFeelers.map { limb(it) }.toTypedArray(),
+    *(0 until 5).map { i -> val q = Skeleton3.shrimp[4 + i * 3]
+        limb(K(q.x * 0.9f, q.y * 0.9f, 0.02f), K(q.x * 0.55f, q.y * 0.55f + 0.04f, 0.014f)) }.toTypedArray(),
+)
+
+private fun broccoliShape(): Field {
+    val rnd = java.util.Random(4)
+    val buds = ArrayList<Field>()
+    for (b in Skeleton3.broccoli) for (i in 0 until 9) {
+        val a = (i + rnd.nextFloat() * 0.6f) * 2 * PI.toFloat() / 9
+        buds.add(circle(b.x + cos(a) * b.r * 0.9f, b.y + sin(a) * b.r * 0.9f, 0.11f + rnd.nextFloat() * 0.03f))
+    }
+    return union(
+        *Skeleton3.broccoli.map { circle(it.x, it.y, it.r) }.toTypedArray(), *buds.toTypedArray(),
+        limb(K(0.3f, 0.92f, 0.14f), K(0.1f, 0.5f, 0.15f), K(-0.2f, 0.12f, 0.17f)),
+        limb(K(-0.2f, 0.12f, 0.1f), K(-0.55f, -0.1f, 0.07f)), limb(K(-0.2f, 0.12f, 0.1f), K(0.2f, -0.05f, 0.08f)),
+        limb(K(0.18f, 0.6f, 0.1f), K(0.45f, 0.42f, 0.07f)), circle(0.48f, 0.4f, 0.11f),
+    )
+}
+
+private fun honeycombShape() = polygon(
+    -0.95f, -0.2f, -0.6f, -0.7f, 0.0f, -0.45f, 0.25f, -0.85f, 0.85f, -0.6f, 0.95f, 0.1f,
+    0.6f, 0.55f, 0.45f, 0.5f, 0.15f, 0.95f, -0.5f, 0.7f, -0.85f, 0.45f,
+).minus(*Skeleton3.honeyHoles.map { hexagon(it.x, it.y, it.r) }.toTypedArray())
+
+private fun brokenChocolate() = polygon(
+    -0.95f, -0.55f, -0.4f, -0.7f, 0.2f, -0.1f, 0.95f, 0.15f, 0.8f, 0.6f, 0.1f, 0.45f,
+    -0.1f, 0.9f, -0.6f, 0.2f, -0.3f, -0.1f,
+)
+
+private fun wishboneShape() = union(
+    limb(Skeleton3.wishLeft), circle(-0.78f, -0.78f, 0.11f),
+    limb(Skeleton3.wishRight),
+    limb(K(0.38f, -0.1f, 0.06f), K(0.43f, -0.22f, 0.015f)), limb(K(0.4f, -0.08f, 0.05f), K(0.5f, -0.15f, 0.012f)),
+    circle(0f, 0.85f, 0.12f),
+)
+
+private fun bananaBunch() = union(
+    *Skeleton3.bananas.map { limb(it) }.toTypedArray(),
+    circle(0f, -0.72f, 0.1f), limb(K(0f, -0.72f, 0.07f), K(0.05f, -0.95f, 0.06f)),
+)
+
 private fun mushroom() = union(
     ellipse(0f, -0.1f, 0.62f, 0.46f).and(Field { _, y -> y - 0.04f }),
     limb(K(0f, 0.0f, 0.17f), K(0.02f, 0.4f, 0.15f), K(0f, 0.62f, 0.2f)),
@@ -452,5 +602,15 @@ val ITEMS: List<Item> by lazy {
         extreme("Splattered egg", 65f, 0xFFFFFFFF, 0xFFD9A35A, ::splat),
         extreme("Hooked chilli", 15f, 0xFFF0623C, 0xFFC4151C, ::chilliShape),
         extreme("Forked carrot", 95f, 0xFFFF9A2E, 0xFFE0640C, ::forkedCarrot),
+        extreme("Cherries", 45f, 0xFFD0283C, 0xFFC0182A, ::cherriesShape),
+        extreme("Grape bunch", 220f, 0xFFE2E8A0, 0xFF5A2A6E, ::grapesShape),
+        extreme("Seahorse", 30f, 0xFFF7E7C4, 0xFFE8A53A, ::seahorseShape),
+        extreme("Snail", 80f, 0xFFF3E6C8, 0xFFC9752A, ::snailShape),
+        extreme("Shrimp", 35f, 0xFFFBE9E0, 0xFFF08A6A, ::shrimpShape),
+        extreme("Broccoli", 250f, 0xFFE3F0C4, 0xFF2E6B22, ::broccoliShape),
+        extreme("Honeycomb", 160f, 0xFFF8C93A, 0xFFD98A00, ::honeycombShape),
+        extreme("Broken chocolate", 45f, 0xFF5D4037, 0xFF7A4527, ::brokenChocolate),
+        extreme("Wishbone", 12f, 0xFFF3EADA, 0xFFE8DCC4, ::wishboneShape),
+        extreme("Banana bunch", 450f, 0xFFF2D8A0, 0xFFF6C61C, ::bananaBunch),
     )
 }
